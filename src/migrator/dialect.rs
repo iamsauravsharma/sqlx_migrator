@@ -1,5 +1,5 @@
-//! SQL as data: a [`Dialect`] holds the SQL the migrator runs against one
-//! database, and [`SupportedDatabase`] executes it for any sqlx database.
+//! A [`Dialect`] holds the SQL the migrator runs on one database.
+//! [`SupportedDatabase`] runs that SQL on any sqlx database.
 
 use std::fmt;
 use std::marker::PhantomData;
@@ -10,102 +10,100 @@ use super::internal_migration::InternalMigrations;
 use crate::error::Error;
 use crate::migration::AppliedMigrationSqlRow;
 
-/// SQL of one backend with table names filled in
+/// The SQL for one database, with the table names filled in
 #[derive(Debug, Clone)]
 pub(crate) struct Sql {
-    /// Creates the schema if missing, `None` without a schema or on backends
-    /// which cannot create one
+    /// Creates the schema if it doesn't exist. `None` when there is no schema
+    /// or the database can't create one
     pub(crate) create_schema: Option<String>,
-    /// Internal migrations which create and change the migrator tables
+    /// Internal migrations that create and update the migrator's own tables
     pub(crate) internal: InternalMigrations,
-    /// Drops the migration and meta tables if they exist
+    /// Deletes the migration and meta tables if they exist
     pub(crate) drop_tables: String,
-    /// Selects the applied migration rows as `id, app, name, applied_time,
-    /// success, execution_time_ns, batch`
+    /// Reads the applied migrations as `id, app, name, applied_time, success,
+    /// execution_time_ns, batch`
     pub(crate) fetch_rows: String,
-    /// Records an applied migration. Binds app, name, execution time in
-    /// milliseconds and batch
-    pub(crate) add_migration: String,
-    /// Records a migration which started running as failed. Binds app, name
+    /// Saves an applied migration. Takes app, name, run time in nanoseconds
     /// and batch
+    pub(crate) add_migration: String,
+    /// Saves a migration that is starting as failed, until it finishes. Takes
+    /// app, name and batch
     pub(crate) start_migration: String,
-    /// Marks a running migration as successful. Binds execution time in
-    /// milliseconds, app then name
+    /// Marks a running migration as successful. Takes run time in
+    /// nanoseconds, app and name
     pub(crate) finish_migration: String,
-    /// Removes an applied migration. Binds app then name
+    /// Removes an applied migration. Takes app and name
     pub(crate) delete_migration: String,
-    /// Removes the migrations which started running and never finished
+    /// Removes migrations that started but never finished
     pub(crate) delete_failed_migrations: String,
-    /// Statements of the advisory lock, `None` on backends without one
+    /// Advisory lock SQL. `None` when the database has no advisory lock
     pub(crate) lock: Option<Lock>,
-    /// Statements of the lock which is a row in a lock table
+    /// SQL for the lock that is a row in the lock table
     pub(crate) row_lock: RowLock,
-    /// Statements of the locks held until the end of a transaction, `None` on
-    /// backends without them
+    /// SQL for locks held until the transaction ends. `None` when the database
+    /// doesn't have them
     pub(crate) transaction_locks: Option<TransactionLocks>,
-    /// Drops the lock table if it exists
+    /// Deletes the lock table if it exists
     pub(crate) drop_lock_table: String,
 }
 
-/// Statements of the locks held until the end of a transaction
+/// SQL for locks held until the transaction ends
 #[derive(Debug, Clone)]
 pub(crate) struct TransactionLocks {
-    /// Advisory lock. Binds the migration table name
+    /// Advisory lock. Takes the migration table name
     pub(crate) advisory: String,
-    /// Run right after the lock is taken. A transaction which waited for the
-    /// lock would otherwise still use what it looked up before, and not see
-    /// what the run which held the lock created
+    /// Runs right after the lock is taken. Without it, a transaction that
+    /// waited for the lock would still use old data and miss what the other
+    /// run created
     pub(crate) after_lock: String,
-    /// Locks the migration table so that no other transaction locks it the
-    /// same way
+    /// Locks the migration table so no other transaction can take the same
+    /// lock
     pub(crate) share_update_exclusive: String,
-    /// Locks the migration table against everything, reads included
+    /// Locks the migration table fully, so others can't even read it
     pub(crate) access_exclusive: String,
 }
 
-/// Statements of the lock which is a row in a lock table
+/// SQL for the lock that is a row in the lock table
 #[derive(Debug, Clone)]
 pub(crate) struct RowLock {
-    /// Creates the lock table if missing
+    /// Creates the lock table if it doesn't exist
     pub(crate) create_table: String,
-    /// Inserts the row, failing with a unique violation while it exists. Binds
-    /// the migration table name
+    /// Adds the lock row. Fails if the row is already there. Takes the
+    /// migration table name
     pub(crate) acquire: String,
-    /// Deletes the row of the lock. Binds the migration table name
+    /// Deletes the lock row. Takes the migration table name
     pub(crate) release: String,
 }
 
-/// How the migrator keeps two processes from migrating at the same time
+/// How the migrator stops two processes from migrating at the same time
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LockStrategy {
-    /// Nothing is locked
+    /// No lock
     None,
     /// A database advisory lock held by the connection
     Advisory,
-    /// A row in a lock table, which needs no session. A run which finds the
-    /// row fails with [`Error::LockHeld`]. A crashed run leaves its row, delete
-    /// it by hand
+    /// A row in the lock table. Doesn't need a session. If the row is already
+    /// there, the run fails with [`Error::LockHeld`]. If a run crashes, its row
+    /// stays, so delete it by hand
     Row,
-    /// Postgres only. An advisory lock held until the end of the transaction
-    /// which holds the whole plan, so it needs no session
+    /// Postgres only. The whole plan runs in one transaction, and an advisory
+    /// lock is held until it ends. Doesn't need a session
     TransactionAdvisory,
-    /// Postgres only. `LOCK TABLE` on the migration table in `SHARE UPDATE
-    /// EXCLUSIVE` mode, held with the advisory lock until the end of the
-    /// transaction which holds the whole plan. Other transactions can still
-    /// read the table
+    /// Postgres only. Same as `TransactionAdvisory`, and also locks the
+    /// migration table in `SHARE UPDATE EXCLUSIVE` mode. Others can still read
+    /// the table
     TableShareUpdateExclusive,
-    /// Postgres only. `LOCK TABLE` on the migration table in `ACCESS
-    /// EXCLUSIVE` mode, held with the advisory lock until the end of the
-    /// transaction which holds the whole plan. Other transactions cannot even
-    /// read the table
+    /// Postgres only. Same as `TransactionAdvisory`, and also locks the
+    /// migration table in `ACCESS EXCLUSIVE` mode. Others can't even read the
+    /// table
     TableAccessExclusive,
 }
 
 impl LockStrategy {
-    /// Whether the plan runs in one transaction which holds the lock, so the
-    /// plan is applied entirely or not at all and every migration of it has
-    /// to be atomic
+    /// Whether the whole plan runs in one transaction that holds the lock.
+    /// Then the plan runs fully or not at all, and every migration must be
+    /// atomic
     pub(crate) fn in_transaction(self) -> bool {
         matches!(
             self,
@@ -120,7 +118,7 @@ const DEFAULT_TABLE_NAME: &str = "_sqlx_migrator_migrations";
 const DEFAULT_META_TABLE_NAME: &str = "_sqlx_migrator_meta";
 const DEFAULT_LOCK_TABLE_NAME: &str = "_sqlx_migrator_lock";
 
-/// Validated table prefix and schema the SQL of a backend is built for
+/// The checked table prefix and schema used to build the SQL
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Names {
     /// Table prefix
@@ -130,10 +128,10 @@ pub(crate) struct Names {
 }
 
 impl Names {
-    /// Names for an optional table prefix and schema
+    /// Checks and stores an optional table prefix and schema
     ///
     /// # Errors
-    /// When the table prefix or the schema contains invalid characters
+    /// If the table prefix or schema has characters that aren't allowed
     pub(crate) fn new(table_prefix: Option<&str>, schema: Option<&str>) -> Result<Self, Error> {
         let is_name_char = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_';
         if table_prefix.is_some_and(|prefix| prefix.is_empty() || !prefix.chars().all(is_name_char))
@@ -162,7 +160,7 @@ impl Names {
         self.schema.as_deref()
     }
 
-    /// Applies the prefix and schema to a base table name
+    /// Adds the prefix and schema to a table name
     fn qualified(&self, base: &str) -> String {
         let name = self
             .table_prefix
@@ -189,7 +187,7 @@ impl Names {
     }
 }
 
-/// Advisory lock held while a plan runs.
+/// Advisory lock held while a plan runs
 #[derive(Debug, Clone)]
 pub(crate) struct Lock {
     acquire: String,
@@ -197,8 +195,8 @@ pub(crate) struct Lock {
 }
 
 impl Lock {
-    /// Lock from a statement which takes it, waiting until it is free, and
-    /// one which releases it
+    /// Lock from two statements: one takes the lock (waiting until it's free)
+    /// and one releases it
     #[cfg(any(feature = "postgres", feature = "mysql"))]
     pub(crate) fn new(acquire: impl Into<String>, release: impl Into<String>) -> Self {
         Self {
@@ -207,25 +205,25 @@ impl Lock {
         }
     }
 
-    /// Statement which takes the lock
+    /// Statement that takes the lock
     pub(crate) fn acquire(&self) -> &str {
         &self.acquire
     }
 
-    /// Statement which releases the lock
+    /// Statement that releases the lock
     pub(crate) fn release(&self) -> &str {
         &self.release
     }
 }
 
-/// Configuration of the migrator for database `DB`: table names, advisory
-/// lock and DDL behaviour, together with the SQL built for them.
+/// Settings of the migrator for database `DB`: table names, locking and schema
+/// creation, plus the SQL built from them.
 ///
 /// Use [`Dialect::postgres`], [`Dialect::mysql`] or [`Dialect::sqlite`] for the
-/// built in configuration, or the matching `_with` constructor to also set a
-/// table prefix and schema. Those are fixed once the dialect is built. Options
-/// which only some databases have, such as the advisory lock, can only be
-/// set on the dialect of a database which has them.
+/// defaults. Use the matching `_with` function to also set a table prefix and
+/// schema. These can't be changed after the dialect is built. Settings that
+/// only some databases support, such as the advisory lock, are only available
+/// on those databases.
 pub struct Dialect<DB> {
     names: Names,
     sql: Sql,
@@ -258,7 +256,7 @@ impl<DB> fmt::Debug for Dialect<DB> {
 }
 
 impl<DB> Dialect<DB> {
-    /// Dialect for `names` whose SQL is built once by `build_sql`
+    /// Dialect for `names`, with its SQL built once by `build_sql`
     pub(crate) fn new(names: Names, build_sql: fn(&Names) -> Sql) -> Self {
         let sql = build_sql(&names);
         let lock_strategy = if sql.lock.is_some() {
@@ -275,12 +273,12 @@ impl<DB> Dialect<DB> {
         }
     }
 
-    /// The SQL run by the migrator
+    /// The SQL the migrator runs
     pub(crate) fn sql(&self) -> &Sql {
         &self.sql
     }
 
-    /// Advisory lock statements when that is the lock strategy
+    /// Advisory lock SQL, if that is the chosen lock strategy
     pub(crate) fn advisory_lock(&self) -> Option<&Lock> {
         self.sql
             .lock
@@ -288,7 +286,7 @@ impl<DB> Dialect<DB> {
             .filter(|_| self.lock_strategy == LockStrategy::Advisory)
     }
 
-    /// Statement creating the schema when enabled and the backend has one
+    /// SQL that creates the schema, if turned on and the database has a schema
     pub(crate) fn create_schema_statement(&self) -> Option<&str> {
         self.sql
             .create_schema
@@ -296,9 +294,9 @@ impl<DB> Dialect<DB> {
             .filter(|_| self.create_schema)
     }
 
-    /// Name of the table which stores applied migrations
+    /// Name of the table that stores applied migrations
     ///
-    /// Format depends on the prefix and schema the dialect was built with:
+    /// The name depends on the prefix and schema:
     /// - With schema: `{schema}._sqlx_migrator_migrations`
     /// - With prefix: `_{prefix}_sqlx_migrator_migrations`
     /// - With both: `{schema}._{prefix}_sqlx_migrator_migrations`
@@ -308,30 +306,31 @@ impl<DB> Dialect<DB> {
         self.names.table()
     }
 
-    /// Name of the meta table which records the internal migrations. It
-    /// follows the same prefix and schema rules as [`Dialect::table_name`].
+    /// Name of the meta table, which tracks the migrator's own internal
+    /// migrations. Uses the same prefix and schema rules as
+    /// [`Dialect::table_name`].
     #[must_use]
     pub fn meta_table_name(&self) -> String {
         self.names.meta_table()
     }
 
-    /// Name of the lock table of [`LockStrategy::Row`]
+    /// Name of the lock table used by [`LockStrategy::Row`]
     #[must_use]
     pub fn lock_table_name(&self) -> String {
         self.names.lock_table()
     }
 
-    /// How the migrator keeps two processes from migrating at the same time
+    /// How the migrator stops two processes from migrating at the same time
     #[must_use]
     pub fn lock_strategy(&self) -> LockStrategy {
         self.lock_strategy
     }
 
-    /// Sets how the migrator keeps two processes from migrating at the same
+    /// Sets how the migrator stops two processes from migrating at the same
     /// time
     ///
     /// # Errors
-    /// When the database does not have the lock of the strategy
+    /// If the database doesn't support this lock strategy
     pub fn set_lock_strategy(mut self, strategy: LockStrategy) -> Result<Self, Error> {
         let supported = match strategy {
             LockStrategy::None | LockStrategy::Row => true,
@@ -347,13 +346,13 @@ impl<DB> Dialect<DB> {
         Ok(self)
     }
 
-    /// Name of the schema the tables live in, if any
+    /// Schema the tables are in, if any
     #[must_use]
     pub fn schema(&self) -> Option<&str> {
         self.names.schema()
     }
 
-    /// Table prefix the table names were built with, if any
+    /// Table prefix used in the table names, if any
     #[must_use]
     pub fn table_prefix(&self) -> Option<&str> {
         self.names.table_prefix()
@@ -362,31 +361,30 @@ impl<DB> Dialect<DB> {
 
 #[cfg(feature = "postgres")]
 impl Dialect<sqlx::Postgres> {
-    /// Built in Postgres dialect with default table names
+    /// Postgres dialect with the default table names
     #[must_use]
     pub fn postgres() -> Self {
         super::postgres::dialect(Names::default())
     }
 
-    /// Built in Postgres dialect with a table prefix and schema, which is
-    /// created if missing
+    /// Postgres dialect with a table prefix and schema. The schema is created
+    /// if it doesn't exist
     ///
     /// # Errors
-    /// When the table prefix or the schema contains invalid characters
+    /// If the table prefix or schema has characters that aren't allowed
     pub fn postgres_with(table_prefix: Option<&str>, schema: Option<&str>) -> Result<Self, Error> {
         Names::new(table_prefix, schema).map(super::postgres::dialect)
     }
 
-    /// Whether the schema is created if missing before the tables are
-    /// ensured
+    /// Whether the schema is created (if it doesn't exist) before the tables
     #[must_use]
     pub fn create_schema(&self) -> bool {
         self.create_schema
     }
 
-    /// Sets whether the schema is created if missing. Use `false` when the
-    /// schema is managed elsewhere, for example when the database user is not
-    /// allowed to create schemas
+    /// Sets whether to create the schema if it doesn't exist. Use `false` if
+    /// the schema is managed somewhere else, for example when the database user
+    /// can't create schemas
     #[must_use]
     pub fn set_create_schema(mut self, create_schema: bool) -> Self {
         self.create_schema = create_schema;
@@ -396,17 +394,17 @@ impl Dialect<sqlx::Postgres> {
 
 #[cfg(feature = "mysql")]
 impl Dialect<sqlx::MySql> {
-    /// Built in MySQL dialect with default table names
+    /// MySQL dialect with the default table names
     #[must_use]
     pub fn mysql() -> Self {
         super::mysql::dialect(Names::default())
     }
 
-    /// Built in MySQL dialect with a table prefix and schema. The schema
-    /// refers to a database which must exist
+    /// MySQL dialect with a table prefix and schema. In MySQL the schema is a
+    /// database, and it must already exist
     ///
     /// # Errors
-    /// When the table prefix or the schema contains invalid characters
+    /// If the table prefix or schema has characters that aren't allowed
     pub fn mysql_with(table_prefix: Option<&str>, schema: Option<&str>) -> Result<Self, Error> {
         Names::new(table_prefix, schema).map(super::mysql::dialect)
     }
@@ -414,44 +412,44 @@ impl Dialect<sqlx::MySql> {
 
 #[cfg(feature = "sqlite")]
 impl Dialect<sqlx::Sqlite> {
-    /// Built in `SQLite` dialect with default table names. `SQLite`
-    /// serialises writers itself, so there is no lock: concurrent migrators
-    /// against the same file are not protected
+    /// `SQLite` dialect with the default table names. `SQLite` already allows
+    /// only one writer at a time, so there is no lock by default. Two migrators
+    /// running on the same file at once aren't protected
     #[must_use]
     pub fn sqlite() -> Self {
         super::sqlite::dialect(Names::default())
     }
 
-    /// Built in `SQLite` dialect with a table prefix and schema
+    /// `SQLite` dialect with a table prefix and schema
     ///
     /// # Errors
-    /// When the table prefix or the schema contains invalid characters
+    /// If the table prefix or schema has characters that aren't allowed
     pub fn sqlite_with(table_prefix: Option<&str>, schema: Option<&str>) -> Result<Self, Error> {
         Names::new(table_prefix, schema).map(super::sqlite::dialect)
     }
 }
 
-/// A sqlx database the migrator can execute a [`Dialect`] against.
+/// A sqlx database the migrator can run a [`Dialect`] on.
 ///
-/// Implemented for every database whose connection runs plain and bound
-/// queries, which covers Postgres, MySQL and `SQLite`.
+/// Implemented for every database that can run plain and bound queries,
+/// including Postgres, MySQL and `SQLite`.
 #[async_trait::async_trait]
 pub trait SupportedDatabase: Database + Send + Sync {
-    /// Runs one or more statements without parameters
+    /// Runs one or more statements that take no values
     async fn execute(connection: &mut Self::Connection, sql: &str) -> Result<(), Error>;
 
-    /// Runs one statement binding the given text parameters in order
+    /// Runs one statement with the given text values, in order
     async fn execute_bound(
         connection: &mut Self::Connection,
         sql: &str,
         binds: &[&str],
     ) -> Result<(), Error>;
 
-    /// Fetches the first column of every row as text
+    /// Gets the first column of every row as text
     async fn fetch_text(connection: &mut Self::Connection, sql: &str)
     -> Result<Vec<String>, Error>;
 
-    /// Fetches applied migration rows
+    /// Gets the applied migration rows
     async fn fetch_rows(
         connection: &mut Self::Connection,
         sql: &str,

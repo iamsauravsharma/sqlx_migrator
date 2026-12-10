@@ -1,4 +1,4 @@
-//! Example crate for postgres
+//! Example for Postgres
 use sqlx::Postgres;
 use sqlx_migrator::cli::MigrationCommand;
 use sqlx_migrator::{Dialect, Migrator};
@@ -8,18 +8,17 @@ mod migrations;
 async fn main() {
     let uri = std::env::var("POSTGRES_DATABASE_URL").unwrap();
     let pool = sqlx::Pool::<Postgres>::connect(&uri).await.unwrap();
-    // schema is created automatically by the migrator if it doesn't exist
+    // the migrator creates the schema if it doesn't exist
     let mut migrator =
         Migrator::new(Dialect::postgres_with(Some("prefix"), Some("random_schema_name")).unwrap());
     migrator.add_migrations(migrations::migrations()).unwrap();
-    // There are two way to run migration. Either you can create cli as shown
-    // below
+    // There are two ways to run migrations. You can add a command line, as
+    // shown below
     let mut conn = pool.acquire().await.unwrap();
     MigrationCommand::parse_and_run(&mut *conn, &migrator)
         .await
         .unwrap();
-    // Or you can directly use migrator run function instead of creating
-    // cli
+    // Or you can call the migrator's run function directly
     // migrator
     //     .run(&mut *conn, &sqlx_migrator::migrator::Plan::apply_all())
     //     .await

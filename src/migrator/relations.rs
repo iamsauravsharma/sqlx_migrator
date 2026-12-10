@@ -1,8 +1,9 @@
-//! The migrations of a migrator as a graph, which orders them and narrows them
-//! down to what a plan asks for.
+//! The migrations as a graph. It puts them in order and picks the ones a plan
+//! asks for.
 //!
-//! Parents, run before and replaces of every migration are read once when the
-//! graph is built, everything after that works on indexes into its nodes.
+//! The parents, `run_before` and `replaces` of each migration are read once
+//! when the graph is built. After that, everything works with indexes into
+//! the nodes.
 
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 
@@ -10,22 +11,22 @@ use super::BoxMigration;
 use super::plan::{Plan, PlanType};
 use crate::error::Error;
 
-/// A migration and how it relates to the others, which are given as indexes
-/// into the nodes, that is into the migration list.
+/// A migration and how it links to the others. Other migrations are stored as
+/// indexes into the nodes, which match the migration list.
 struct Node {
     app: String,
     name: String,
-    /// Migrations it has to run after
+    /// Migrations it must run after
     parents: Vec<usize>,
-    /// Migrations which said they run before it, so it runs after them too
+    /// Migrations that run before it through their `run_before`
     run_after: Vec<usize>,
-    /// Migrations it said it runs before
+    /// Migrations it runs before, from its own `run_before`
     run_before: Vec<usize>,
-    /// The migration replacing it
+    /// The migration that replaces it
     replaced_by: Option<usize>,
     /// Migrations it replaces
     replaces: Vec<usize>,
-    /// Migrations it replaces and the ones they replace, and so on
+    /// Migrations it replaces, the ones those replace, and so on
     all_replaces: Vec<usize>,
 }
 
@@ -44,18 +45,18 @@ impl Node {
     }
 }
 
-/// How the migrations of the migration list relate to each other, one node
-/// for each migration in the order of the list
+/// How the migrations link to each other. One node per migration, in the same
+/// order as the migration list
 pub(super) struct Relations {
     nodes: Vec<Node>,
 }
 
 impl Relations {
-    /// Graph of the migrations in the migration list
+    /// Builds the graph from the migration list
     ///
     /// # Errors
-    /// When a migration refers to one which is not in the list, is replaced
-    /// twice or is replaced by a migration it replaces
+    /// If a migration points to one that isn't in the list, a migration is
+    /// replaced twice, or two migrations replace each other
     pub(super) fn new<DB>(migrations: &[BoxMigration<DB>]) -> Result<Self, Error> {
         let index_of: HashMap<(&str, &str), usize> = migrations
             .iter()
@@ -92,8 +93,8 @@ impl Relations {
                 nodes[migration_index].run_before.push(target);
             }
         }
-        // a migration can only be replaced by one migration but one migration
-        // can replace many
+        // a migration can be replaced only once, but one migration can replace
+        // many
         for (migration_index, migration) in migrations.iter().enumerate() {
             for child in migration.replaces() {
                 let child_index = index(&child)?;
@@ -117,7 +118,7 @@ impl Relations {
         Ok(relations)
     }
 
-    /// Migrations a migration replaces and the ones they replace
+    /// Migrations this one replaces, and the ones those replace
     fn find_all_replaces(&self, replacer: usize) -> Result<Vec<usize>, Error> {
         let mut all = Vec::new();
         let mut seen = HashSet::new();
@@ -136,9 +137,9 @@ impl Relations {
         Ok(all)
     }
 
-    /// The heads of every app: migrations no other migration of the same app
-    /// comes after. A migration replaced by another is not a head, and a
-    /// migration replacing others comes after what they come after.
+    /// The heads of every app: migrations that no other migration in the same
+    /// app comes after. A replaced migration is never a head. A migration that
+    /// replaces others comes after everything they come after.
     pub(super) fn heads(&self) -> Vec<usize> {
         let mut has_successor = vec![false; self.nodes.len()];
         for (migration, node) in self.nodes.iter().enumerate() {
@@ -166,8 +167,8 @@ impl Relations {
                     if current != migration && self.nodes[current].app == node.app {
                         has_successor[current] = true;
                     }
-                    // Follow the chain of replacements to mark all successors
-                    // as having a predecessor.
+                    // also mark the migrations that replace it, since they
+                    // stand in for it
                     match self.nodes[current].replaced_by {
                         Some(successor) => current = successor,
                         None => break,
@@ -182,16 +183,19 @@ impl Relations {
             .collect()
     }
 
-    /// Order of the migrations in which they can be applied.
+    /// The order in which the migrations can be applied.
     ///
-    /// A migration comes after its parents, the migrations which have it in
-    /// their run before and the migration replacing it, and a migration
-    /// replacing others also after the parents and run before of those.
-    /// Of the migrations which are free the first one of the list is added
-    /// first.
+    /// A migration comes after:
+    /// - its parents,
+    /// - the migrations that list it in their `run_before`,
+    /// - the migration that replaces it.
+    ///
+    /// A migration that replaces others also comes after what those come
+    /// after. When several migrations are ready, the one earliest in the list
+    /// goes first.
     ///
     /// # Errors
-    /// When the migrations wait for each other
+    /// If migrations wait for each other in a loop
     pub(super) fn order(&self) -> Result<Vec<usize>, Error> {
         let mut waiting_for = vec![0_usize; self.nodes.len()];
         let mut dependents = vec![Vec::new(); self.nodes.len()];
@@ -233,7 +237,7 @@ impl Relations {
                 }
             }
         }
-        // migrations which are left wait for each other
+        // any migrations left over are waiting on each other in a loop
         if order.len() != self.nodes.len() {
             return Err(Error::PlanError {
                 message: "reached deadlock stage during plan generation".to_string(),
@@ -242,12 +246,12 @@ impl Relations {
         Ok(order)
     }
 
-    /// Narrows the order of all migrations down to what `plan` asks for,
-    /// given which migrations are applied
+    /// Cuts the full order down to what `plan` asks for, based on which
+    /// migrations are applied
     ///
     /// # Errors
-    /// When the applied migrations do not make sense together or the plan
-    /// names an app, a migration or a count which does not exist
+    /// If the applied migrations don't fit together, or the plan names an app,
+    /// migration or count that doesn't exist
     pub(super) fn plan(
         &self,
         mut order: Vec<usize>,
@@ -261,8 +265,8 @@ impl Relations {
         Ok(order)
     }
 
-    /// Checks that no applied migration comes before one of its parents, the
-    /// parent being applied itself or through a migration replacing it
+    /// Checks that every applied migration has its parents applied too. A
+    /// parent also counts as applied if a migration replacing it is applied
     fn check_applied(&self, applied: &[bool]) -> Result<(), Error> {
         for migration in (0..self.nodes.len()).filter(|&migration| applied[migration]) {
             let parents = self.nodes[migration]
@@ -270,7 +274,7 @@ impl Relations {
                 .iter()
                 .chain(&self.nodes[migration].parents);
             for &parent in parents {
-                // the parent itself or a migration replacing it
+                // the parent, or a migration that replaces it
                 let satisfied = std::iter::successors(Some(parent), |&candidate| {
                     self.nodes[candidate].replaced_by
                 })
@@ -291,14 +295,15 @@ impl Relations {
         Ok(())
     }
 
-    /// Removes the migrations which are replaced and the ones replacing a
-    /// migration which is applied, since one of them stands in for the other
+    /// Removes replaced migrations. If a replaced migration is already
+    /// applied, removes the migration replacing it instead. Only one of the two
+    /// should ever run
     fn remove_replaced(&self, order: &mut Vec<usize>, applied: &[bool]) -> Result<(), Error> {
         let mut remove = vec![false; self.nodes.len()];
         for &migration in order.iter() {
             let replaced = &self.nodes[migration].all_replaces;
             if replaced.iter().any(|&child| applied[child]) {
-                // both cannot be applied together
+                // a migration and the ones it replaces can't both be applied
                 if applied[migration] {
                     return Err(Error::PlanError {
                         message: format!(
@@ -309,7 +314,7 @@ impl Relations {
                 }
                 remove[migration] = true;
             } else {
-                // this migration applies in place of them
+                // this migration runs instead of the ones it replaces
                 for &child in replaced {
                     remove[child] = true;
                 }
@@ -319,7 +324,7 @@ impl Relations {
         Ok(())
     }
 
-    /// Keeps the migrations of `order` the plan asks for
+    /// Keeps only the migrations in `order` that the plan asks for
     fn process(
         &self,
         order: &mut Vec<usize>,
@@ -331,8 +336,7 @@ impl Relations {
             PlanType::Apply => order.retain(|&migration| !applied[migration]),
             PlanType::Revert(revert_plan) => {
                 order.retain(|&migration| applied[migration]);
-                // If the revert plan targets the last batch, filter out
-                // migrations not in the last batch.
+                // for a last batch revert, keep only migrations from that batch
                 if revert_plan.last_batch {
                     order.retain(|&migration| {
                         last_batch_keys
@@ -344,11 +348,10 @@ impl Relations {
         }
 
         if let Some((app, migration_name)) = &plan.app_migration {
-            // A target that exists in the full migration list but not in the
-            // processed list has nothing to do (it is already applied/reverted
-            // or replaced), so the plan is empty rather than an error. This
-            // keeps targeted apply/revert idempotent. Only a target that
-            // doesn't exist at all is an error.
+            // If the target exists but is not in `order`, it is already
+            // applied, reverted or replaced. Then the plan is just empty, so
+            // running the same apply or revert twice is safe. Only a target
+            // that doesn't exist at all is an error.
             let is_target = |migration: usize| {
                 self.nodes[migration].app == *app
                     && migration_name
@@ -397,10 +400,10 @@ impl Relations {
         Ok(())
     }
 
-    /// Narrows `order` down to the migrations required to apply or revert the
-    /// `targets`, which are the ones they depend on when applying and the ones
-    /// depending on them when reverting. A migration replacing others also
-    /// takes over the relations of those.
+    /// Keeps only the migrations needed to apply or revert `targets`. When
+    /// applying, that's what the targets depend on. When reverting, it's what
+    /// depends on the targets. A migration that replaces others also takes over
+    /// their links.
     fn only_related(&self, order: &mut Vec<usize>, targets: &[usize], plan_type: &PlanType) {
         let mut in_order = vec![false; self.nodes.len()];
         for &migration in order.iter() {
@@ -426,9 +429,9 @@ impl Relations {
         order.retain(|&migration| related[migration]);
     }
 
-    /// For every migration, the migrations which have to come before it:
-    /// its parents and the migrations having it in their run before, and the
-    /// same of the migrations it replaces
+    /// For each migration, the ones that must come before it: its parents and
+    /// the migrations that list it in their `run_before`. Also the same for
+    /// every migration it replaces
     fn dependencies(&self) -> Vec<Vec<usize>> {
         (0..self.nodes.len())
             .map(|migration| {
@@ -446,14 +449,14 @@ impl Relations {
             .collect()
     }
 
-    /// For every migration, the migrations which have to come after it: the
-    /// ones with it as a parent, directly or through a migration they replace,
-    /// and the ones with a migration it has to come before, or one that
-    /// migration replaces, in their run before... read the other way round
+    /// For each migration, the ones that must come after it:
+    /// - migrations that have it as a parent, directly or through a migration
+    ///   they replace,
+    /// - migrations in its `run_before`, and the migrations that replace them
     fn dependents(&self) -> Vec<Vec<usize>> {
         let mut dependents = vec![Vec::new(); self.nodes.len()];
-        // migrations named by the run before of others, and the migrations
-        // replacing them, which are all reverted after the others
+        // for each migration: itself and the migrations that replace it. If
+        // another migration lists it in `run_before`, all of these come after
         let mut replacing = vec![Vec::new(); self.nodes.len()];
         for (migration, node) in self.nodes.iter().enumerate() {
             for source in std::iter::once(migration).chain(node.all_replaces.iter().copied()) {

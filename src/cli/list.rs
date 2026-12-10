@@ -13,22 +13,22 @@ use crate::error::Error;
 use crate::migration::AppliedMigrationSqlRow;
 use crate::migrator::{Migrator, Plan, SupportedDatabase};
 
-/// Status of a migration as shown by `list`
+/// Status of a migration in the `list` output
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "json", derive(Serialize), serde(rename_all = "lowercase"))]
 pub(super) enum ListStatus {
-    /// Applied and recorded in the migration table
+    /// Applied, and saved in the migration table
     Applied,
-    /// Started running and never finished, so the database may be partly
-    /// migrated. Fix it by hand and run the `repair` command
+    /// Started but never finished, so the database may be only partly
+    /// changed. Fix it by hand, then run the `repair` command
     Failed,
-    /// Known migration which is not applied yet
+    /// In your code, but not applied yet
     Pending,
-    /// Known migration which will not be applied because a migration replacing
-    /// it is applied or will be applied instead
+    /// In your code, but won't be applied because another migration replaces
+    /// it
     Replaced,
-    /// Recorded in the migration table but no longer present in the migration
-    /// list. Such entries can be removed with the `prune` command
+    /// In the migration table, but no longer in your code. Remove it with the
+    /// `prune` command
     Unknown,
 }
 
@@ -44,7 +44,7 @@ impl ListStatus {
     }
 }
 
-/// A row of the `list` command
+/// One row of the `list` output
 #[cfg_attr(feature = "json", derive(Serialize))]
 pub(super) struct ListEntry<'a> {
     pub(super) id: Option<i32>,
@@ -56,8 +56,8 @@ pub(super) struct ListEntry<'a> {
     pub(super) batch: Option<i32>,
 }
 
-/// Build the list entries: every known migration in apply order followed by
-/// applied rows which are not known any more.
+/// Build the rows for `list`: every migration in your code, in the order they
+/// apply, then the applied rows that are no longer in your code.
 pub(super) fn list_entries<'a, DB>(
     migrator: &'a Migrator<DB>,
     applied_migrations: &'a [AppliedMigrationSqlRow],
@@ -117,8 +117,8 @@ where
             }
         })
         .collect::<Vec<_>>();
-    // applied migrations which no longer exist in the migration list (e.g.
-    // migration was removed from the codebase) so drift is visible
+    // applied migrations that are no longer in the code (for example, removed
+    // from the codebase), so the mismatch shows up in the list
     entries.extend(
         applied_migrations
             .iter()
@@ -138,7 +138,7 @@ where
     Ok(entries)
 }
 
-/// Applied time in UTC as `YYYY-MM-DD HH:MM:SS`
+/// Format the applied time in UTC as `YYYY-MM-DD HH:MM:SS`
 fn format_time(applied_time: OffsetDateTime) -> String {
     applied_time
         .to_offset(UtcOffset::UTC)
@@ -149,7 +149,7 @@ fn format_time(applied_time: OffsetDateTime) -> String {
         .unwrap_or_default()
 }
 
-/// Time kept in nanoseconds as milliseconds with a fraction, for example
+/// Turn nanoseconds into milliseconds with three decimals, for example
 /// `1.234` for 1234567 nanoseconds
 pub(super) fn milliseconds(nanoseconds: i64) -> String {
     format!(
@@ -159,7 +159,7 @@ pub(super) fn milliseconds(nanoseconds: i64) -> String {
     )
 }
 
-/// Render list entries in the requested format
+/// Print the `list` rows in the chosen format
 #[cfg_attr(
     not(feature = "json"),
     expect(
@@ -216,7 +216,7 @@ pub(super) fn render_list(
 
 #[derive(Parser, Debug)]
 pub(super) struct List {
-    /// Output format
+    /// How to print the list
     #[arg(long, value_enum, default_value_t)]
     pub(super) format: OutputFormat,
 }

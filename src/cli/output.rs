@@ -1,4 +1,4 @@
-//! Output helpers shared by the subcommands: formats, tables and prompts
+//! Helpers the subcommands share for output: formats, tables and prompts
 use std::io::{IsTerminal as _, Write as _};
 
 use clap::ValueEnum;
@@ -8,20 +8,19 @@ use serde::Serialize;
 use crate::error::Error;
 use crate::migration::Migration;
 
-/// Output format of commands which print lists
+/// How commands print their lists
 #[derive(ValueEnum, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum OutputFormat {
-    /// Human readable table
+    /// A table that is easy to read
     #[default]
     Table,
-    /// JSON array, one object per migration. Available with the `json`
-    /// feature
+    /// A JSON array with one object per migration. Needs the `json` feature
     #[cfg(feature = "json")]
     Json,
 }
 
-/// Render rows as a table whose column widths fit the content. Cells are
-/// centered and columns separated by ` | `, with a dashed line below the
+/// Draw rows as a table. Each column is as wide as its widest cell. Cells are
+/// centered, columns are split by ` | ` and a dashed line sits under the
 /// header.
 pub(super) fn render_table(headers: &[&str], rows: &[Vec<String>]) -> String {
     let widths = headers
@@ -55,15 +54,15 @@ pub(super) fn render_table(headers: &[&str], rows: &[Vec<String>]) -> String {
     output
 }
 
-/// A migration in a plan, as printed by `apply --plan` and `revert --plan`
+/// One migration in a plan, as printed by `apply --plan` and `revert --plan`
 #[cfg_attr(feature = "json", derive(Serialize))]
 struct PlanEntry<'a> {
     app: &'a str,
     name: &'a str,
 }
 
-/// Render a plan in the requested format. `empty_message` is used for the
-/// table format when the plan has no migration.
+/// Print a plan in the chosen format. When the plan is empty, the table
+/// format prints `empty_message` instead.
 #[cfg_attr(
     not(feature = "json"),
     expect(
@@ -102,18 +101,17 @@ where
     }
 }
 
-/// Whether a terminal is available for prompting the user. Tests never prompt,
-/// so the terminal they are run from does not decide whether they wait for
-/// input.
+/// Whether there is a terminal to ask the user questions. Always `false` in
+/// tests, so tests never wait for input, even when run from a terminal.
 fn can_prompt() -> bool {
     !cfg!(test) && std::io::stdin().is_terminal()
 }
 
-/// Ask the user to confirm an action listing the affected migrations. Returns
-/// `Ok(false)` when the user declines.
+/// Show the affected migrations and ask the user to confirm. Returns
+/// `Ok(false)` when the user says no.
 ///
 /// # Errors
-/// When stdin is not a terminal so no answer can be read
+/// When there is no terminal to read an answer from
 pub(super) fn confirm(question: &str, items: &[(&str, &str)]) -> Result<bool, Error> {
     let mut stdout = std::io::stdout();
     if !can_prompt() {

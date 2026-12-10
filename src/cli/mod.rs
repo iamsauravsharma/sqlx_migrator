@@ -1,13 +1,10 @@
-//! Module for creating and running cli with help of migrator
+//! Command line for running migrations
 //!
-//! CLI Command can directly used or extended
+//! You can use it in two ways:
 //!
-//! For direct usage you can run `parse_and_run` function for `MigrationCommand`
-//!
-//! OR
-//!
-//! If you want to extend your own clap based cli then you can add migrator to
-//! sub command enum and then run migrator
+//! - On its own: call `MigrationCommand::parse_and_run`.
+//! - Inside your own clap app: add `MigrationCommand` to your subcommand enum,
+//!   then call `run` on it.
 //! ```rust,no_run
 //! #[derive(clap::Parser)]
 //! struct Cli {
@@ -47,7 +44,7 @@ mod revert;
 #[cfg(test)]
 mod tests;
 
-/// Migration command for performing rust based sqlx migrations
+/// Command line for applying, reverting and checking migrations
 #[derive(Parser, Debug)]
 pub struct MigrationCommand {
     #[command(subcommand)]
@@ -55,10 +52,10 @@ pub struct MigrationCommand {
 }
 
 impl MigrationCommand {
-    /// Parse [`MigrationCommand`] and run migration command line interface
+    /// Read [`MigrationCommand`] from the command line arguments and run it
     ///
     /// # Errors
-    /// If migration command fails to complete and raise some issue
+    /// When the command fails
     pub async fn parse_and_run<DB>(
         connection: &mut <DB as Database>::Connection,
         migrator: &Migrator<DB>,
@@ -70,10 +67,10 @@ impl MigrationCommand {
         migration_command.run(connection, migrator).await
     }
 
-    /// Run migration command line interface
+    /// Run the command
     ///
     /// # Errors
-    /// If migration command fails to complete and raise some issue
+    /// When the command fails
     pub async fn run<DB>(
         &self,
         connection: &mut <DB as Database>::Connection,
@@ -91,25 +88,23 @@ impl MigrationCommand {
 
 #[derive(Subcommand, Debug)]
 enum SubCommand {
-    /// Apply migrations
+    /// Apply migrations that haven't run yet
     Apply(Apply),
-    /// Drop migration information table. Needs all migrations to be
-    /// reverted else raises error
+    /// Delete the migration table. Fails unless every migration is reverted
     Drop,
-    /// Show the head of every app and fail when an app has more than one
+    /// Show the last migration of every app. Fails if an app has more than one
     Heads(Heads),
-    /// List migrations along with their status and time applied if migrations
-    /// is already applied
+    /// List every migration with its status, and when it was applied
     List(List),
-    /// Remove entries from the migration table whose migration no longer
-    /// exists in the migration list
+    /// Remove rows from the migration table for migrations that are no longer
+    /// in your code
     Prune(Prune),
-    /// Revert the last applied migration and apply it again
+    /// Undo the last applied migration, then apply it again
     Redo(Redo),
-    /// Remove migrations which failed part way from the migration table so
-    /// they run again. Fix the database by hand first
+    /// Remove failed migrations from the migration table so they can run
+    /// again. Fix the database by hand first
     Repair(Repair),
-    /// Revert migrations
+    /// Undo migrations. Undoes only the last one by default
     Revert(Revert),
 }
 

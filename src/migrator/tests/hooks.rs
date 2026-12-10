@@ -1,8 +1,8 @@
 use super::*;
 use crate::migrator::RunReport;
 
-/// Hooks run around the run and each migration, for apply and revert, atomic
-/// or not, and migration hooks are skipped by a fake plan.
+/// Hooks run around the whole run and around each migration, for apply and
+/// revert, atomic or not. A fake plan skips the migration hooks.
 #[tokio::test]
 async fn hooks_run_around_run_and_migrations() {
     let mut migrator = migrator_of(vec![

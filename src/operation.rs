@@ -1,12 +1,11 @@
-//! Module for defining the [`Operation`] trait
+//! The [`Operation`] trait
 //!
-//! This module provides the [`Operation`] trait, allowing users to define
-//! database operations that can be executed as part of a migration process.
-//! These operations can be applied (`up`) or optionally reverted (`down`).
+//! An operation is one change to the database, run as part of a migration.
+//! `up` makes the change and `down` (optional) undoes it.
 #![cfg_attr(
     feature = "sqlite",
     doc = "
-To create own operation implement trait for type
+To write your own operation, implement the trait for a type
 
 ### Example
 ```rust,no_run
@@ -22,17 +21,16 @@ impl Operation<Sqlite> for ExampleOperation {
         &self,
         connection: &mut sqlx::SqliteConnection,
     ) -> Result<(), Error> {
-        // Do some operations
+        // make the change here
         Ok(())
     }
 
-    // By default operation is irreversible and cannot be reversed if you want to support
-    // reverse of migration than add down function as well
+    // optional: without `down` the operation can't be undone
     async fn down(
         &self,
         connection: &mut sqlx::SqliteConnection,
     ) -> Result<(), Error> {
-        // Do some operations
+        // undo the change here
         Ok(())
     }
 }
@@ -46,47 +44,40 @@ use sqlx::{AssertSqlSafe, Database};
 
 use crate::error::Error;
 
-/// Future returned by the functions of a [`FnOperation`]
+/// The future that the functions of a [`FnOperation`] return
 pub type OperationFuture<'a> = Pin<Box<dyn Future<Output = Result<(), Error>> + Send + 'a>>;
 
 type OperationFn<DB> =
     Box<dyn for<'a> Fn(&'a mut <DB as Database>::Connection) -> OperationFuture<'a> + Send + Sync>;
 
-/// Trait representing a database migration operation.
+/// One change to the database schema or data.
 ///
-/// Operations are the building blocks of a migration, defining the specific
-/// changes to be made to the database schema or data. Each operation must
-/// implement the `up` method to apply the operation, and can optionally
-/// implement the `down` method to reverse the operation.
+/// A migration is made of operations. Every operation must have `up`, which
+/// makes the change. `down`, which undoes it, is optional.
 #[async_trait::async_trait]
 pub trait Operation<DB>: Send + Sync
 where
     DB: Database,
 {
-    /// The up method applies the operation to the database.
+    /// Make the change.
     ///
-    /// This method is called when the migration is being applied to the
-    /// database. Implement this method to define the changes you want to
-    /// apply.
+    /// Called when the migration is applied.
     async fn up(&self, connection: &mut <DB as Database>::Connection) -> Result<(), Error>;
 
-    /// The down method reverts the operation, if possible.
+    /// Undo the change made by `up`.
     ///
-    /// Down operations are optional and may not be implemented for all. If
-    /// not implemented, the operation is considered irreversible. If you want
-    /// to make an operation reversible, implement this method to define how
-    /// to revert the changes made in the `up` method.
+    /// Called when the migration is reverted. This is optional. If you don't
+    /// implement it, the operation can't be undone and reverting it fails with
+    /// [`Error::IrreversibleOperation`].
     async fn down(&self, _connection: &mut <DB as Database>::Connection) -> Result<(), Error> {
         Err(Error::IrreversibleOperation)
     }
 
-    /// Indicates whether the `up` operation is destructible.
+    /// Whether `up` can destroy data. `false` by default.
     ///
-    /// If the operation is destructible, the user will be prompted for
-    /// confirmation before running the migration via the CLI, due to the
-    /// potential for data loss or irreversible changes. By default, `up`
-    /// operations are considered non-destructible. Note that `down` operations
-    /// are always considered destructible and cannot be changed.
+    /// When `true`, the command line asks for confirmation before it applies
+    /// the migration. `down` is always treated as destructive, and that can't
+    /// be changed.
     fn is_destructible(&self) -> bool {
         false
     }
@@ -102,9 +93,8 @@ where
     for<'c> &'c mut <DB as Database>::Connection: sqlx::Executor<'c, Database = DB>,
 {
     /// # Warning
-    /// The SQL strings are executed directly via [`AssertSqlSafe`]. The caller
-    /// is responsible for ensuring the strings do not contain untrusted or
-    /// unsanitised input.
+    /// The SQL strings run as they are, through [`AssertSqlSafe`]. Make sure
+    /// they don't contain untrusted input.
     async fn up(&self, connection: &mut <DB as Database>::Connection) -> Result<(), Error> {
         let query = self.0.as_ref().to_string();
         sqlx::query(AssertSqlSafe(query))
@@ -124,16 +114,15 @@ where
     }
 }
 
-/// An irreversible operation built from a single SQL string.
+/// An operation from one SQL string. It can't be undone.
 ///
-/// Only `up` is implemented; reverting a migration containing this operation
-/// fails with [`Error::IrreversibleOperation`]. Use a `(up, down)` tuple for a
-/// reversible operation.
+/// Only `up` is implemented, so reverting a migration that contains it fails
+/// with [`Error::IrreversibleOperation`]. Use an `(up, down)` tuple if you need
+/// to undo it.
 ///
 /// # Warning
-/// The SQL string is executed directly via [`AssertSqlSafe`]. The caller is
-/// responsible for ensuring the string does not contain untrusted or
-/// unsanitised input.
+/// The SQL string runs as it is, through [`AssertSqlSafe`]. Make sure it
+/// doesn't contain untrusted input.
 #[async_trait::async_trait]
 impl<DB> Operation<DB> for &str
 where
@@ -150,9 +139,9 @@ where
     }
 }
 
-/// An irreversible operation built from a single owned SQL string.
+/// An operation from one owned SQL string. It can't be undone.
 ///
-/// See the `&str` implementation for details.
+/// Works the same as the `&str` version.
 #[async_trait::async_trait]
 impl<DB> Operation<DB> for String
 where
@@ -169,7 +158,7 @@ where
     }
 }
 
-/// An operation made of functions, see [`from_fn`] and
+/// An operation built from functions. Create one with [`from_fn`] or
 /// [`from_fn_irreversible`].
 pub struct FnOperation<DB: Database> {
     up: OperationFn<DB>,
@@ -178,7 +167,7 @@ pub struct FnOperation<DB: Database> {
 }
 
 impl<DB: Database> FnOperation<DB> {
-    /// Sets whether `up` is destructible, see [`Operation::is_destructible`]
+    /// Set whether `up` can destroy data. See [`Operation::is_destructible`]
     #[must_use]
     pub fn destructible(mut self, destructible: bool) -> Self {
         self.destructible = destructible;
@@ -186,12 +175,15 @@ impl<DB: Database> FnOperation<DB> {
     }
 }
 
-/// Builds a reversible operation from two functions which get the connection
-/// and return a boxed future, usually written as `Box::pin(async move { .. })`.
-/// The database has to be named since the closures cannot tell it, for example
-/// `from_fn::<Postgres>(..)`.
+/// Build an operation that can be undone from two functions: one for `up` and
+/// one for `down`.
 ///
-/// To run more than one query pass `&mut *connection` to each.
+/// Each function gets the connection and returns a boxed future, usually
+/// written as `Box::pin(async move { .. })`. You have to name the database,
+/// for example `from_fn::<Postgres>(..)`, because Rust can't work it out from
+/// the closures.
+///
+/// To run more than one query, pass `&mut *connection` to each one.
 ///
 /// # Example
 /// ```rust
@@ -237,8 +229,8 @@ pub fn from_fn<DB: Database>(
     }
 }
 
-/// Builds an irreversible operation from a function, see [`from_fn`].
-/// Reverting a migration containing it fails with
+/// Build an operation that can't be undone from one `up` function. See
+/// [`from_fn`]. Reverting a migration that contains it fails with
 /// [`Error::IrreversibleOperation`].
 pub fn from_fn_irreversible<DB: Database>(
     up: impl for<'a> Fn(&'a mut <DB as Database>::Connection) -> OperationFuture<'a>

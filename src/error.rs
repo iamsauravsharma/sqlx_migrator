@@ -1,74 +1,72 @@
-//! Module for library error
+//! Errors returned by this library
 
-/// Error enum to store different types of error
+/// Every error this library can return
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
-    /// Error type created from error raised by sqlx
+    /// An error from sqlx
     #[error(transparent)]
     Sqlx(#[from] sqlx::Error),
-    /// Error type created from error raised by box error
+    /// Any other error, such as one returned by your own operation
     #[error(transparent)]
     Box(#[from] Box<dyn std::error::Error + Send + Sync>),
-    /// Error type created from error raised by std input output
+    /// An input or output error, such as failing to read from the terminal
     #[cfg(feature = "cli")]
     #[error(transparent)]
     StdIo(#[from] std::io::Error),
-    /// Error type created when cli output cannot be serialized as JSON
+    /// The command line output could not be turned into JSON
     #[cfg(feature = "json")]
     #[error(transparent)]
     Json(#[from] serde_json::Error),
-    /// Error generated during planning state
+    /// The plan could not be built
     #[error("plan error: {message}")]
     PlanError {
-        /// Message for error
+        /// What went wrong
         message: String,
     },
-    /// Error for irreversible operation
+    /// The operation can't be reverted because it has no `down`
     #[error("operation is irreversible")]
     IrreversibleOperation,
-    /// Error for pending migration present
+    /// Some migrations still need to be applied
     #[error("pending migrations exists. Apply pending migrations first")]
     PendingMigrationPresent,
-    /// Error when applied migrations exists
+    /// Some migrations are still applied. Revert them first
     #[cfg(feature = "cli")]
     #[error("applied migrations exists. Revert all using revert subcommand")]
     AppliedMigrationExists,
-    /// Error when confirmation is required but stdin is not a terminal so no
-    /// confirmation can be asked
+    /// The command needs confirmation, but there is no terminal to ask in
     #[cfg(feature = "cli")]
     #[error(
         "confirmation is required but stdin is not a terminal. Use --force flag to run \
          non-interactively"
     )]
     ConfirmationRequired,
-    /// Error when table prefix is invalid
+    /// The table prefix has characters other than `a-z`, `0-9` and `_`
     #[error("table prefix name can only contain [a-z0-9_]")]
     InvalidTablePrefix,
-    /// Error when passed schema name is invalid
+    /// The schema name has characters other than `a-z`, `0-9` and `_`, or
+    /// starts with a digit
     #[error("schema name can only contain [a-z0-9_] and begin with [a-z_]")]
     InvalidSchema,
-    /// Error raised when two migration with same name are added and there value
-    /// is not consistent
+    /// Two migrations have the same app and name but are not the same
     #[error("inconsistent migration found for {app} - {name}")]
     InconsistentMigration {
-        /// Migration application name
+        /// App name of the migration
         app: String,
-        /// Migration name
+        /// Name of the migration
         name: String,
     },
-    /// Error raised when virtual migration is invalid. Virtual migration is
-    /// invalid if it has any fields present except app name and migration name
+    /// A virtual migration has something other than an app and a name. A
+    /// virtual migration may only have those two
     #[error("invalid virtual migration")]
     InvalidVirtualMigration,
-    /// Error raised when the database does not have the lock of a lock
-    /// strategy
+    /// This database does not support the chosen lock strategy
     #[error("lock strategy {strategy:?} is not supported by this database")]
     UnsupportedLockStrategy {
-        /// The strategy which was asked for
+        /// The lock strategy that was chosen
         strategy: crate::migrator::LockStrategy,
     },
-    /// Error raised when the lock row of the lock table is held by another run
+    /// Another run is holding the lock row in the lock table
     #[error(
         "migration lock in {table} is held by another run. If a previous run crashed, delete its \
          row from the lock table"
@@ -77,37 +75,36 @@ pub enum Error {
         /// Name of the lock table
         table: String,
     },
-    /// Error raised when a non atomic migration started running and never
-    /// finished, so the database may be partly migrated
+    /// A non atomic migration started but never finished, so the database
+    /// may be only partly migrated
     #[error(
         "migration {app} - {name} failed and left the database partly migrated. Fix the database \
          by hand and repair the migration table"
     )]
     FailedMigration {
-        /// Migration application name
+        /// App name of the migration
         app: String,
-        /// Migration name
+        /// Name of the migration
         name: String,
     },
-    /// Error raised when an app has more than one head, meaning migrations
-    /// which no other migration of the app comes after. Make one of them
-    /// depend on the others to merge the heads
+    /// An app has more than one head. A head is a migration that no other
+    /// migration in the app comes after. To fix it, make one head depend on
+    /// the others
     #[error("app {app} has multiple heads: {}", .heads.join(", "))]
     MultipleHeads {
-        /// Application name
+        /// App name
         app: String,
-        /// Names of the heads of the app
+        /// Names of the app's heads
         heads: Vec<String>,
     },
-    /// Error raised when the meta table records an internal migration this
-    /// version of the crate does not know, meaning the migration table was
-    /// changed by a newer release
+    /// The migration table was changed by a newer version of this crate.
+    /// Upgrade `sqlx_migrator` to use it
     #[error(
         "migration table was changed by internal migration {name} which this version of \
          sqlx_migrator does not know, upgrade sqlx_migrator"
     )]
     UnknownInternalMigration {
-        /// Name of the internal migration recorded in the database
+        /// Name of the unknown internal migration saved in the database
         name: String,
     },
 }

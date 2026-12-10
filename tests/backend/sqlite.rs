@@ -1,5 +1,5 @@
-//! `SQLite` harness: a file per test so two connections share a database, no
-//! lock, transactional DDL. Needs no external service, so it always runs.
+//! `SQLite` harness: a file per test so two connections share one database, no
+//! lock, and transactional DDL. It needs no outside service, so it always runs.
 
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{ConnectOptions as _, Sqlite, SqliteConnection};

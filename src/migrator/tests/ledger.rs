@@ -1,10 +1,9 @@
 use super::*;
 
-// ── Sync tests
-// ────────────────────────────────────────────────────────────────
+// ── Sync ─────────────────────────────────────────────────────────────────────
 
-/// `Migrator::sync` must complete without error when the old migrator has
-/// migrations that are a subset of those registered in the new migrator.
+/// `Migrator::sync` works when the old migrator's migrations are a subset of
+/// the new migrator's.
 #[tokio::test]
 async fn sync_completes_without_error() {
     struct A;
@@ -32,13 +31,13 @@ async fn sync_completes_without_error() {
         .unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].name(), "a");
-    // synced migrations have no execution time and form a batch
+    // synced migrations have no execution time and share one batch
     assert_eq!(rows[0].execution_time_ns(), 0);
     assert_eq!(rows[0].batch(), 1);
 }
 
-/// `Migrator::sync` must silently skip migrations from the old migrator that
-/// are not present in the new migrator's migration list.
+/// `Migrator::sync` skips old migrations the new migrator doesn't know, without
+/// an error.
 #[tokio::test]
 async fn sync_skips_unknown_migrations() {
     struct A;
@@ -55,7 +54,7 @@ async fn sync_skips_unknown_migrations() {
     let mut new_migrator = TestMigrator::default();
     new_migrator.add_migration(Box::new(A)).unwrap();
 
-    // Sync must not fail even though B is unknown to the new migrator.
+    // Sync doesn't fail even though the new migrator doesn't know B.
     let mut conn = make_conn().await;
     new_migrator
         .sync(&mut conn, &old_migrator)
@@ -80,7 +79,7 @@ async fn new_with_dialect_adjusts_built_in_sql() {
     migrator.unlock(locked, true).await.unwrap();
 }
 
-/// Creating the schema is on for Postgres and can be switched off.
+/// Postgres creates the schema by default, and this can be turned off.
 #[cfg(feature = "postgres")]
 #[test]
 fn create_schema_can_be_disabled() {
@@ -98,8 +97,8 @@ fn meta_table_name_follows_prefix_and_schema() {
     assert_eq!(&migrator.table_name(), "sch._pfx_sqlx_migrator_migrations");
 }
 
-/// A fresh install creates both tables and records the internal migration;
-/// ensuring again is a no-op.
+/// A fresh install creates both tables and records the internal migration.
+/// Running it again changes nothing.
 #[tokio::test]
 async fn fresh_install_creates_both_tables() {
     let migrator = Migrator::<Sqlite>::default();
@@ -157,13 +156,13 @@ async fn legacy_install_keeps_existing_rows() {
     // columns added by internal migrations get their defaults
     assert!(rows[0].success());
     assert_eq!(rows[0].execution_time_ns(), 0);
-    // existing rows get a batch each, in apply order
+    // each existing row gets its own batch, in apply order
     assert_eq!(rows[0].batch(), 1);
     assert_eq!(rows[1].batch(), 2);
 }
 
 /// A migration table with only the first internal migration recorded gets the
-/// other columns and keeps its rows.
+/// missing columns and keeps its rows.
 #[tokio::test]
 async fn first_layout_with_meta_table_gets_new_columns() {
     let migrator = Migrator::<Sqlite>::default();
@@ -206,8 +205,7 @@ async fn first_layout_with_meta_table_gets_new_columns() {
     assert_eq!(rows[0].batch(), rows[0].id());
 }
 
-/// An internal migration recorded by a newer release is rejected rather than
-/// ignored.
+/// An internal migration recorded by a newer release is rejected, not ignored.
 #[tokio::test]
 async fn unknown_internal_migration_is_rejected() {
     let migrator = Migrator::<Sqlite>::default();
@@ -267,9 +265,9 @@ async fn drop_removes_meta_table() {
     assert!(!sqlite_table_exists(&mut conn, &migrator.meta_table_name()).await);
 }
 
-/// A non atomic migration which fails part way stays recorded as failed, no
-/// run touches the database until it is repaired, and repairing only removes
-/// the failed entry.
+/// A non atomic migration that fails partway stays recorded as failed. No run
+/// touches the database until it's repaired, and repairing only removes the
+/// failed row.
 #[tokio::test]
 async fn failed_non_atomic_migration_blocks_runs_until_repaired() {
     let broken = || {
@@ -318,7 +316,7 @@ async fn failed_non_atomic_migration_blocks_runs_until_repaired() {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].name(), "first");
 
-    // the partly applied table has to be fixed by hand before running again
+    // the partly applied table must be fixed by hand before running again
     raw(&mut conn, "DROP TABLE second".to_string()).await;
     let fixed = migrator_of(vec![
         SqlMigration::new("first", None, "CREATE TABLE first (id INTEGER)"),
@@ -333,7 +331,7 @@ async fn failed_non_atomic_migration_blocks_runs_until_repaired() {
     assert!(rows.iter().all(AppliedMigrationSqlRow::success));
 }
 
-/// Rows of one run share a batch and a fake run records no execution time.
+/// Rows from one run share a batch, and a fake run records no execution time.
 #[tokio::test]
 async fn applied_rows_record_time_and_batch() {
     let migrator = migrator_of(vec![
@@ -368,8 +366,8 @@ async fn applied_rows_record_time_and_batch() {
     assert_eq!(rows[3].execution_time_ns(), 0);
 }
 
-/// Reverting the last batch reverts the migrations of the last run only and
-/// has nothing to do once nothing is applied.
+/// Reverting the last batch reverts only the migrations from the last run. Once
+/// nothing is applied, there is nothing to do.
 #[tokio::test]
 async fn revert_last_batch_reverts_one_run() {
     let migrator = migrator_of(vec![
@@ -412,7 +410,7 @@ async fn revert_last_batch_reverts_one_run() {
     assert!(report.is_empty());
 }
 
-/// Applied time is decoded as a time value.
+/// `applied_time` is read back as a time close to now.
 #[tokio::test]
 async fn applied_time_is_decoded_as_time() {
     let migrator = migrator_of(vec![SqlMigration::new(

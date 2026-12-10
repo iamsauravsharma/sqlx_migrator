@@ -1,4 +1,4 @@
-//! Postgres harness: schema and prefix per test, advisory lock,
+//! Postgres harness: a schema and prefix per test, an advisory lock, and
 //! transactional DDL.
 
 use sqlx::{Connection as _, PgConnection, Postgres};
@@ -83,14 +83,14 @@ impl Harness for Pg {
 // Postgres reserves the `pg_` prefix for schema names
 backend_tests!(Pg, "tpg", ignore = "needs POSTGRES_DATABASE_URL");
 
-/// Locks which hold the plan in one transaction, named for the test prefixes
+/// Locks that run the plan in one transaction, named for the test prefixes
 const TRANSACTION_LOCKS: [(&str, LockStrategy); 3] = [
     ("advisory", LockStrategy::TransactionAdvisory),
     ("share", LockStrategy::TableShareUpdateExclusive),
     ("access", LockStrategy::TableAccessExclusive),
 ];
 
-/// Migrator with a transaction lock, running `chain` and then the given
+/// A migrator with a transaction lock that runs `chain` and then the given
 /// migration
 fn transaction_lock_migrator(
     test: &str,
@@ -107,7 +107,7 @@ fn transaction_lock_migrator(
     migrator
 }
 
-/// Migration creating a table after the second one of `chain`
+/// A migration that creates a table after the second migration of `chain`
 fn creating(test: &str) -> SqlMigration {
     SqlMigration::new("main", "third")
         .parent("main", "second")
@@ -117,7 +117,7 @@ fn creating(test: &str) -> SqlMigration {
         )
 }
 
-/// With a transaction lock a plan is applied entirely or not at all.
+/// With a transaction lock, a plan is applied fully or not at all.
 #[tokio::test]
 #[ignore = "needs POSTGRES_DATABASE_URL"]
 async fn transaction_lock_applies_the_plan_in_one_transaction() {
@@ -153,8 +153,8 @@ async fn transaction_lock_applies_the_plan_in_one_transaction() {
     }
 }
 
-/// The plan is one transaction, so a migration which cannot run in a
-/// transaction is refused before anything runs.
+/// The plan is one transaction, so a migration that can't run in a transaction
+/// is refused before anything runs.
 #[tokio::test]
 #[ignore = "needs POSTGRES_DATABASE_URL"]
 async fn transaction_lock_refuses_non_atomic_migrations() {
@@ -178,8 +178,8 @@ async fn transaction_lock_refuses_non_atomic_migrations() {
     }
 }
 
-/// Two runs at once on a new database do not conflict: the second waits for
-/// the lock and then finds everything applied.
+/// Two runs at once on a new database don't conflict: the second waits for the
+/// lock, then finds everything applied.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs POSTGRES_DATABASE_URL"]
 async fn transaction_lock_serialises_concurrent_runs() {
@@ -202,8 +202,8 @@ async fn transaction_lock_serialises_concurrent_runs() {
     }
 }
 
-/// A run which waits for the lock sees what the run holding it created, even
-/// though it looked for the schema before, which `Pg::setup` does.
+/// A run waiting for the lock sees what the lock holder created, even if it
+/// checked for the schema before that, as `Pg::setup` does.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs POSTGRES_DATABASE_URL"]
 async fn transaction_lock_sees_what_the_holder_created() {

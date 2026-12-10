@@ -10,7 +10,7 @@ use crate::migrator::{Migrator, Plan, SupportedDatabase};
 
 #[derive(Parser, Debug)]
 pub(super) struct Redo {
-    /// Redo without asking for confirmation
+    /// Don't ask for confirmation
     #[arg(long)]
     pub(super) force: bool,
 }
@@ -26,8 +26,8 @@ impl Redo {
     {
         let mut stdout = std::io::stdout();
         let applied_rows = migrator.fetch_applied_migration_from_db(connection).await?;
-        // the revert all plan lists applied migrations last applied first,
-        // so its head is the migration to redo
+        // the revert all plan starts with the most recently applied migration,
+        // so its first item is the one to redo
         let applied = migrator.generate_migration_plan(Some(&Plan::revert_all()), &applied_rows)?;
         let Some((app, name)) = applied
             .first()

@@ -14,35 +14,33 @@ use crate::migrator::{Migrator, Plan, SupportedDatabase};
     reason = "each bool is an independent cli flag"
 )]
 pub(super) struct Apply {
-    /// App name up to which migration needs to be applied. If migration option
-    /// is also present then only till migration is applied
+    /// Apply migrations up to and including this app. With --migration, stop
+    /// at that migration instead
     #[arg(long)]
     app: Option<String>,
-    /// Check for pending migration
+    /// Fail if any migration still needs to be applied
     #[arg(long, conflicts_with_all = ["count", "fake", "force", "plan"])]
     check: bool,
-    /// Number of migration to apply. Conflicts with app args
+    /// Apply only this many migrations. Can't be used with --app
     #[arg(long, conflicts_with = "app")]
     count: Option<usize>,
-    /// Make migration applied without running migration operations
+    /// Mark migrations as applied without running them
     #[arg(long)]
     fake: bool,
-    /// Run the whole plan in one transaction, so it is applied entirely or not
-    /// at all. Every migration has to be atomic
+    /// Run everything in one transaction, so either all migrations are applied
+    /// or none are. Every migration must be atomic
     #[arg(long, conflicts_with_all = ["plan", "check"])]
     grouped: bool,
-    /// Force run apply operation without asking question if migration is
-    /// destructible
+    /// Don't ask for confirmation before applying destructible migrations
     #[arg(long)]
     force: bool,
-    /// Output format of the plan. Requires plan option to be present
+    /// Output format of the plan. Needs --plan
     #[arg(long, value_enum, default_value_t, requires = "plan")]
     pub(super) format: OutputFormat,
-    /// Apply migration till provided migration. Requires app options to be
-    /// present
+    /// Apply migrations up to and including this migration. Needs --app
     #[arg(long, requires = "app")]
     migration: Option<String>,
-    /// Show plan
+    /// Show which migrations would be applied, without applying them
     #[arg(long, conflicts_with_all = ["fake", "force"])]
     pub(super) plan: bool,
 }

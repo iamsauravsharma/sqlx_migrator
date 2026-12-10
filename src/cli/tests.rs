@@ -81,9 +81,9 @@ fn apply_argument_rules() {
     let apply = parse_apply(&["apply"]);
     assert_eq!(apply.format, OutputFormat::Table);
 
-    // format requires plan (and json is rejected entirely without the feature)
+    // --format needs --plan (and json is always rejected without the feature)
     assert!(parse(&["apply", "--format", "json"]).is_err());
-    // check conflicts with count, fake, force and plan
+    // --check can't be used with --count, --fake, --force or --plan
     for flag in [
         ["--count", "1"],
         ["--fake", ""],
@@ -96,16 +96,16 @@ fn apply_argument_rules() {
         }
         assert!(parse(&args).is_err(), "{args:?}");
     }
-    // count conflicts with app, migration requires app
+    // --count can't be used with --app, and --migration needs --app
     assert!(parse(&["apply", "--count", "1", "--app", "main"]).is_err());
     assert!(parse(&["apply", "--migration", "first"]).is_err());
     assert!(parse(&["apply", "--app", "main", "--migration", "first"]).is_ok());
-    // plan conflicts with fake and force
+    // --plan can't be used with --fake or --force
     assert!(parse(&["apply", "--plan", "--fake"]).is_err());
     assert!(parse(&["apply", "--plan", "--force"]).is_err());
-    // prune is no longer an apply flag
+    // --prune was removed from apply
     assert!(parse(&["apply", "--prune"]).is_err());
-    // grouped
+    // --grouped works alone, but not with --plan or --check
     assert!(parse(&["apply", "--grouped"]).is_ok());
     assert!(parse(&["apply", "--grouped", "--plan"]).is_err());
     assert!(parse(&["apply", "--grouped", "--check"]).is_err());
@@ -159,8 +159,8 @@ fn table_widths_fit_content() {
     let table = render_table(&["ID", "Name"], &rows);
     let lines = table.lines().collect::<Vec<_>>();
     assert_eq!(lines.len(), 4);
-    // id column is as wide as "ID" and "22", name column as wide as the
-    // long name; separator is " | "
+    // the id column is as wide as "ID" and "22", the name column is as wide
+    // as the long name, and columns are split by " | "
     let expected_width = 2 + 3 + "a_rather_long_migration_name".len();
     assert_eq!(lines[1], "-".repeat(expected_width));
     assert!(
@@ -298,7 +298,7 @@ mod with_sqlite {
             .await
             .unwrap();
 
-        // confirmation cannot be read in tests, so revert needs --force
+        // tests can't answer prompts, so revert needs --force
         assert!(matches!(
             run(&["revert"], &mut connection, &migrator).await,
             Err(Error::ConfirmationRequired)
@@ -377,7 +377,7 @@ mod with_sqlite {
             applied(&mut connection, &migrator).await,
             vec!["first", "second"]
         );
-        // first keeps its row, second was deleted and inserted again
+        // first keeps its row; second was deleted and added again
         assert_eq!(before[0].id(), after[0].id());
         assert!(after[1].id() > before[1].id());
     }
@@ -387,7 +387,7 @@ mod with_sqlite {
         let mut connection = connection().await;
         let migrator = migrator();
         run(&["apply"], &mut connection, &migrator).await.unwrap();
-        // nothing unknown yet, no confirmation needed
+        // nothing to remove yet, so no confirmation is needed
         run(&["prune"], &mut connection, &migrator).await.unwrap();
 
         migrator
@@ -443,7 +443,7 @@ mod with_sqlite {
     async fn repair_removes_failed_rows() {
         let mut connection = connection().await;
         let migrator = migrator();
-        // nothing failed yet, no confirmation needed
+        // nothing has failed yet, so no confirmation is needed
         run(&["repair"], &mut connection, &migrator).await.unwrap();
 
         migrator
@@ -484,7 +484,7 @@ mod with_sqlite {
     async fn revert_last_batch_through_cli() {
         let mut connection = connection().await;
         let migrator = migrator();
-        // nothing applied, nothing to revert
+        // nothing is applied, so there is nothing to undo
         run(
             &["revert", "--last-batch", "--force"],
             &mut connection,
@@ -564,7 +564,7 @@ mod with_sqlite {
     async fn plan_rendering() {
         let mut connection = connection().await;
         let migrator = migrator();
-        // fetching creates the table, so a fresh database has no rows
+        // fetching creates the table, so a new database has no rows
         let rows = migrator
             .fetch_applied_migration_from_db(&mut connection)
             .await
@@ -616,8 +616,8 @@ mod with_sqlite {
             .await
             .unwrap();
         }
-        // reverting the last migration with nothing applied is a no-op,
-        // an explicit count is still an error
+        // undoing the last migration with nothing applied does nothing, but
+        // an explicit --count is still an error
         run(&["revert", "--force"], &mut connection, &migrator)
             .await
             .unwrap();

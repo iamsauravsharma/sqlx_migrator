@@ -1,24 +1,28 @@
 # SQLX migrator
 
-A Rust library for writing SQLX migrations using Rust instead of SQL.
+Write your database migrations in Rust, run them with [SQLx][sqlx_link].
 
 |                    License                     |              Crates Version               |                 Docs                 |
 | :--------------------------------------------: | :---------------------------------------: | :----------------------------------: |
 | [![License: MIT][license_badge]][license_link] | [![Crate][cratesio_badge]][cratesio_link] | [![Docs][docsrs_badge]][docsrs_link] |
 
-Supported databases: PostgreSQL, SQLite and MySQL.
+Works with PostgreSQL, SQLite and MySQL.
 
 ## Features
 
-- Migrations as Rust values with parents, `replaces` and `run_before`.
-- Operations as code, SQL strings or embedded SQL files.
-- CLI (`apply`, `revert`, `redo`, `list`, `repair`, `prune`) and `RunReport`.
-- Locking, failed migration tracking and hooks.
-- Sync from other migration tools.
+- Write migrations as Rust code, as SQL strings or as `.sql` files.
+- Set the order of migrations with parents, `replaces` and `run_before`.
+- Built-in command line: `apply`, `revert`, `redo`, `list`, `repair`, `prune`
+  and more.
+- Locks so two processes don't migrate at the same time.
+- Keeps track of failed migrations.
+- Hooks that run before and after migrations.
+- Move over from another migration tool without running old migrations again.
 
 ## Installation
 
-Enable `postgres`, `mysql` or `sqlite` (and `json` for CLI JSON output):
+Turn on the feature for your database: `postgres`, `mysql` or `sqlite`. Add
+`json` if you want JSON output from the command line.
 
 ```toml
 sqlx_migrator = { version = "0.21.0", features = ["postgres"] }
@@ -32,8 +36,8 @@ use sqlx_migrator::vec_box;
 
 struct CreateSample;
 
-// an operation is a `(up, down)` pair of SQL strings, or implement `Operation`
-// for code
+// each operation is a pair of SQL strings: one to apply, one to undo
+// (implement `Operation` to write it in Rust instead)
 sqlx_migrator::postgres_migration!(
     CreateSample,
     "main",
@@ -60,8 +64,10 @@ async fn main() {
 
 ## Documentation
 
-See the [crate docs][docsrs_link] for the guide, locking, CLI, hooks and sync.
+The [crate docs][docsrs_link] have the full guide, plus details on locking, the
+command line, hooks and moving from other tools.
 
+[sqlx_link]: https://github.com/launchbadge/sqlx
 [license_badge]: https://img.shields.io/github/license/iamsauravsharma/sqlx_migrator.svg?style=for-the-badge
 [license_link]: LICENSE
 [cratesio_badge]: https://img.shields.io/crates/v/sqlx_migrator.svg?style=for-the-badge

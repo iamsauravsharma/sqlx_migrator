@@ -2,10 +2,9 @@
 
 use super::*;
 
-/// The meta table is created, rejects names this crate does not know,
-/// a migration table without a meta table keeps its rows and gets the other
-/// columns,
-/// and both tables are dropped together.
+/// The meta table is created and rejects names this crate doesn't know. A
+/// migration table without a meta table keeps its rows and gets the missing
+/// columns. Both tables are dropped together.
 pub(crate) async fn internal_migrations<H>(harness: &H, test: &str)
 where
     H: Harness,
@@ -22,7 +21,7 @@ where
     );
     assert!(table_exists::<H::Db>(&mut connection, &meta_table).await);
 
-    // a name from a newer release is rejected until it is removed
+    // a name from a newer release is rejected until it's removed
     H::Db::execute(
         &mut connection,
         &format!("INSERT INTO {meta_table}(name) VALUES ('9999_from_the_future')"),
@@ -34,8 +33,8 @@ where
         Err(Error::UnknownInternalMigration { name }) if name == "9999_from_the_future"
     ));
 
-    // a migration table with only the first columns and no meta table keeps
-    // its rows and gets the other columns
+    // a migration table with only the first columns and no meta table keeps its
+    // rows and gets the missing columns
     H::Db::execute(
         &mut connection,
         &format!(
@@ -85,9 +84,9 @@ where
     harness.teardown(test);
 }
 
-/// Applied rows record time and batch. A non atomic migration which
-/// fails part way stays recorded as failed and blocks runs until it is
-/// repaired. The last batch can be reverted.
+/// Applied rows record time and batch. A non atomic migration that fails
+/// partway stays recorded as failed and blocks runs until it's repaired. The
+/// last batch can be reverted.
 pub(crate) async fn failed_migration<H>(harness: &H, test: &str)
 where
     H: Harness,

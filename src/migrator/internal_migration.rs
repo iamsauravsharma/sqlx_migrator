@@ -1,10 +1,11 @@
-//! Internal migrations: how the migrator creates and changes its own
-//! migration table.
+//! Internal migrations: how the migrator creates and changes its own tables.
 //!
-//! Each backend builds them as a `(name, sql)` list in order. The meta table
-//! records the names which have run, so only new ones run, and a name this
-//! release does not know is rejected. Entries are never edited, only appended
-//! to. The first entry is safe to rerun, later ones run exactly once.
+//! Each database has an ordered list of `(name, sql)` steps. The meta table
+//! saves the names that already ran, so only new steps run. A saved name that
+//! this version doesn't know is an error.
+//!
+//! Never edit a step, only add new ones at the end. The first step is safe to
+//! run again; later ones run exactly once.
 
 use std::collections::HashSet;
 
@@ -13,7 +14,7 @@ use sqlx::Database;
 use super::dialect::SupportedDatabase;
 use crate::error::Error;
 
-/// Internal migrations of a backend with table names filled in
+/// Internal migrations of one database, with the table names filled in
 #[derive(Debug, Clone)]
 pub(crate) struct InternalMigrations {
     create_meta_table: String,
@@ -23,8 +24,8 @@ pub(crate) struct InternalMigrations {
 }
 
 impl InternalMigrations {
-    /// `insert_applied` binds the name, `fetch_applied` selects the names,
-    /// `steps` are the internal migrations as `(name, sql)` in order
+    /// `insert_applied` saves a name (bound as a parameter), `fetch_applied`
+    /// reads the saved names, and `steps` is the ordered `(name, sql)` list
     pub(crate) fn new(
         create_meta_table: String,
         fetch_applied: String,
@@ -39,20 +40,20 @@ impl InternalMigrations {
         }
     }
 
-    /// Internal migrations in order as `(name, sql)`
+    /// The steps in order, as `(name, sql)`
     #[cfg(test)]
     pub(crate) fn steps(&self) -> &[(&'static str, String)] {
         &self.steps
     }
 
-    /// Names in order
+    /// Step names in order
     pub(crate) fn names(&self) -> Vec<&'static str> {
         self.steps.iter().map(|(name, _)| *name).collect()
     }
 }
 
-/// Creates the meta table when missing and runs the internal migrations not
-/// yet recorded, recording each one.
+/// Creates the meta table if it is missing, then runs and saves each step
+/// that hasn't run yet.
 pub(crate) async fn ensure_tables<DB>(
     connection: &mut DB::Connection,
     internal: &InternalMigrations,
@@ -79,10 +80,11 @@ where
     Ok(())
 }
 
-/// Recorded internal migration names in order.
+/// Saved step names, sorted by name.
 ///
 /// # Errors
-/// When a recorded name is unknown, meaning a newer release changed the table
+/// If a saved name is unknown, which means a newer version of the crate
+/// changed the table
 pub(crate) async fn fetch_applied<DB>(
     connection: &mut DB::Connection,
     internal: &InternalMigrations,

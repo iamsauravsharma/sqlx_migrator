@@ -1,7 +1,13 @@
 # Moving from another migrator
 
-Create an equivalent migration for each old one, implement [`OldMigrator`] to list the
-old applied migrations, then sync once before running:
+If your database was migrated with another tool, you can switch without running
+the old migrations again:
+
+1. Write a matching migration for each old one.
+2. Implement [`OldMigrator`] so it returns the migrations the old tool already
+   applied.
+3. Call `sync` once before you run the migrator. It marks those migrations as
+   applied.
 
 ```rust,ignore
 use sqlx::Postgres;
@@ -32,5 +38,7 @@ impl OldMigrator<Postgres> for SqlxMigrator {
 migrator.sync(&mut *conn, &SqlxMigrator).await?;
 ```
 
-A `Migrator` is itself an `OldMigrator`, so renaming the table or schema is a sync from
-a migrator built with the old prefix or schema.
+## Renaming the table or schema
+
+A `Migrator` is also an `OldMigrator`. To move to a new table prefix or schema,
+build a migrator with the old settings and sync from it.

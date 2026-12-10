@@ -2,8 +2,8 @@ use super::*;
 
 // ── Lock strategies ──────────────────────────────────────────────────────────
 
-/// Every database starts with its natural lock, the others can be chosen and a
-/// lock the database does not have is refused.
+/// Each database starts with its own default lock. Other locks can be chosen,
+/// but a lock the database doesn't support is refused.
 #[test]
 fn lock_strategy_defaults_and_choices() {
     assert_eq!(Dialect::sqlite().lock_strategy(), LockStrategy::None);
@@ -55,7 +55,7 @@ fn lock_strategy_defaults_and_choices() {
     }
 }
 
-/// The lock table has the name of the other tables.
+/// The lock table is named like the other tables.
 #[test]
 fn lock_table_follows_prefix_and_schema() {
     assert_eq!(
@@ -70,8 +70,8 @@ fn lock_table_follows_prefix_and_schema() {
     );
 }
 
-/// The row of the lock is deleted when a run is done, a row which is still
-/// there makes a run fail, and deleting it lets the next run proceed.
+/// A run deletes its lock row when it's done. A row left in the table makes a
+/// run fail, and deleting it lets the next run go ahead.
 #[tokio::test]
 async fn row_lock_fails_while_held() {
     let dialect = Dialect::sqlite()
@@ -98,7 +98,7 @@ async fn row_lock_fails_while_held() {
         .run(&mut conn, &Plan::apply_count(1))
         .await
         .unwrap();
-    // released, so the row can be inserted again
+    // the lock was released, so the row can be inserted again
     raw(
         &mut conn,
         format!(

@@ -11,7 +11,7 @@ use crate::migrator::{Migrator, SupportedDatabase};
 
 #[derive(Parser, Debug)]
 pub(super) struct Prune {
-    /// Prune without asking for confirmation
+    /// Don't ask for confirmation
     #[arg(long)]
     pub(super) force: bool,
 }

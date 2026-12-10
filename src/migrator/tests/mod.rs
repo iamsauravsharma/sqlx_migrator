@@ -12,10 +12,8 @@ use crate::operation::Operation;
 use crate::sync::OldMigrator;
 use crate::vec_box;
 
-/// Verifies that the table prefix is accepted when it holds lowercase,
-/// digits and underscores and rejected otherwise (uppercase, special chars,
-/// Migrator with an in memory list of applied rows, so the planner tests
-/// run without a database.
+/// A migrator with an in-memory list of applied rows, so planner tests run
+/// without a database.
 #[derive(Default)]
 struct TestMigrator {
     migrator: Migrator<Sqlite>,
@@ -53,7 +51,7 @@ impl TestMigrator {
     }
 }
 
-/// The in memory rows double as an old migrator for the sync tests.
+/// The in-memory rows also act as an old migrator for the sync tests.
 #[async_trait::async_trait]
 impl OldMigrator<Sqlite> for TestMigrator {
     async fn applied_migrations(
@@ -71,11 +69,11 @@ impl OldMigrator<Sqlite> for TestMigrator {
     }
 }
 
-/// Convenience macro for implementing `Migration<Sqlite>` for a test struct.
+/// Implements `Migration<Sqlite>` for a test struct.
 ///
-/// Arguments in order: `type`, `name`, `parents`, `replaces`, `run_before`.
-/// The `app` is always `"test"` and `operations` is always a single no-op
-/// SQL pair so plan-generation tests stay focused on ordering logic.
+/// Arguments in order: `type`, `name`, `parents`, `replaces`, `run_before`. The
+/// `app` is always `"test"` and the only operation is a no-op SQL pair, so plan
+/// tests focus on ordering.
 macro_rules! migration {
     ($op:ty, $name:literal, $parents:expr, $replaces:expr, $run_before:expr) => {
         impl crate::migration::Migration<sqlx::Sqlite> for $op {
@@ -106,7 +104,7 @@ macro_rules! migration {
     };
 }
 
-/// Creates an in-memory `SQLite` connection for use in async tests.
+/// Creates an in-memory `SQLite` connection for async tests.
 async fn make_conn() -> sqlx::pool::PoolConnection<Sqlite> {
     SqlitePool::connect("sqlite::memory:")
         .await
@@ -116,14 +114,13 @@ async fn make_conn() -> sqlx::pool::PoolConnection<Sqlite> {
         .unwrap()
 }
 
-/// Generates a migration plan for the given `plan` against `migrator` and
-/// its in memory applied rows.
+/// Builds the plan for `plan` from `migrator` and its in-memory applied rows.
 fn apply_plan<'a>(migrator: &'a TestMigrator, plan: &Plan) -> MigrationVecResult<'a, Sqlite> {
     migrator.generate_migration_plan(Some(plan), &migrator.applied_migrations)
 }
 
-/// Adds all `migration_list` entries to `migrator`, then returns the full
-/// apply-all plan. This is the most common setup pattern for plan tests.
+/// Adds every migration in `migration_list` to `migrator` and returns the
+/// apply-all plan. Most plan tests start this way.
 fn generate_apply_all_plan(
     migrator: &mut TestMigrator,
     migration_list: Vec<Box<dyn Migration<Sqlite>>>,
@@ -132,11 +129,10 @@ fn generate_apply_all_plan(
     apply_plan(migrator, &Plan::apply_all())
 }
 
-/// Extracts the `name()` of every migration in a plan into a `Vec<&str>`.
+/// Returns the `name()` of every migration in a plan.
 ///
-/// Using names instead of comparing `Box<dyn Migration<Sqlite>>` values gives
-/// much cleaner failure messages (e.g. `["a", "b", "c"]` vs raw pointer
-/// comparisons), and is sufficient because every test uses unique names.
+/// Comparing names gives clearer failure messages, like `["a", "b", "c"]`, and
+/// is enough because every test uses unique names.
 fn plan_names<M>(plan: &[M]) -> Vec<&str>
 where
     M: AsRef<dyn Migration<Sqlite>>,
@@ -146,8 +142,8 @@ where
 
 // ── Internal migrations of the migration table ───────────────────────────────
 
-/// Runs a raw statement on the connection, for setting up tampered
-/// states the public API cannot produce.
+/// Runs a raw statement on the connection, to set up broken states the public
+/// API can't create.
 async fn raw(conn: &mut <Sqlite as Database>::Connection, sql: String) {
     sqlx::query(sqlx::AssertSqlSafe(sql))
         .execute(conn)
@@ -166,7 +162,7 @@ async fn sqlite_table_exists(conn: &mut <Sqlite as Database>::Connection, table:
 
 // ── Failed migrations and ledger columns ─────────────────────────────────────
 
-/// Migration of the `main` app running plain SQL, optionally outside of a
+/// A `main` app migration that runs plain SQL, optionally outside a
 /// transaction.
 struct SqlMigration {
     name: &'static str,

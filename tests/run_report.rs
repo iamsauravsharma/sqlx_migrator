@@ -1,4 +1,4 @@
-//! Integration tests for the `RunReport` returned by `Migrator::run`.
+//! Tests for the `RunReport` that `Migrator::run` returns.
 #![cfg(all(test, feature = "sqlite"))]
 
 #[cfg(test)]
@@ -96,7 +96,7 @@ mod tests {
         assert!(report.is_fake());
         assert_eq!(names(&report), vec!["main:first"]);
 
-        // nothing left for a count of one after faking? second is still pending
+        // the fake run only covered first, so second is still pending
         let report = migrator
             .run(&mut connection, &Plan::apply_all())
             .await
@@ -119,7 +119,7 @@ mod tests {
         migrator.add_migration(Box::new(Failing)).unwrap();
         let result = migrator.run(&mut connection, &Plan::apply_all()).await;
         assert!(matches!(result, Err(Error::Sqlx(_))));
-        // first and second were applied before failing ran
+        // first and second were applied before the failing migration ran
         let applied = migrator
             .generate_migration_plan(Some(&Plan::revert_all()), &[])
             .map(|plan| plan.len());

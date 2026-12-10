@@ -1,9 +1,9 @@
 //! Migrator module
 //!
 //! [`Migrator`] plans and runs migrations for [`Postgres`](sqlx::Postgres),
-//! [`Sqlite`](sqlx::Sqlite) and [`MySql`](sqlx::MySql) when the matching
-//! feature is enabled. Its configuration, such as table prefix, schema and
-//! lock, is a [`Dialect`] value which can be adjusted with setters.
+//! [`Sqlite`](sqlx::Sqlite) and [`MySql`](sqlx::MySql). Turn on the feature for
+//! your database to use it. Settings such as the table prefix, schema and lock
+//! live in a [`Dialect`], which you can change with its setters.
 #![cfg_attr(
     feature = "postgres",
     doc = r"
@@ -38,7 +38,7 @@ use crate::hook::{BoxHook, HookContext, HookFuture, HookType};
 use crate::migration::{AppliedMigrationSqlRow, Migration};
 use crate::sync::OldMigrator;
 
-/// Module holding backend SQL as data and executing it generically
+/// Module with the SQL for each database and the code that runs it
 mod dialect;
 
 /// Module for the internal migrations of the migrator tables
@@ -56,7 +56,7 @@ mod sqlite;
 #[cfg(feature = "postgres")]
 mod postgres;
 
-/// Module for ordering migrations and narrowing them down to a plan
+/// Module that puts migrations in order and picks the ones a plan needs
 mod relations;
 
 /// Module for the plan of a run
@@ -80,9 +80,9 @@ type StatusVec<'migration, 'row, DB> = Vec<(
 
 /// What a lock is held on
 enum Held<'connection, DB: Database> {
-    /// The connection, the lock is released by statements or nothing was taken
+    /// The connection. The lock is released by running SQL, or there is no lock
     Connection(&'connection mut <DB as Database>::Connection),
-    /// A transaction which holds the lock until it ends
+    /// A transaction. The lock is held until the transaction ends
     Transaction(sqlx::Transaction<'connection, DB>),
 }
 
@@ -90,7 +90,7 @@ enum Held<'connection, DB: Database> {
 pub(crate) struct Locked<'connection, DB: Database>(Held<'connection, DB>);
 
 impl<DB: Database> Locked<'_, DB> {
-    /// Connection to run what needs the lock on
+    /// Connection to use while the lock is held
     pub(crate) fn connection(&mut self) -> &mut <DB as Database>::Connection {
         match &mut self.0 {
             Held::Connection(connection) => connection,
@@ -99,8 +99,8 @@ impl<DB: Database> Locked<'_, DB> {
     }
 }
 
-/// A struct that stores migration-related metadata, including the list of
-/// migrations and configuration such as table and schema name
+/// Holds your migrations and settings, such as the table and schema name, and
+/// runs them
 pub struct Migrator<DB: Database> {
     migrations: Vec<BoxMigration<DB>>,
     dialect: Dialect<DB>,
@@ -111,11 +111,12 @@ impl<DB> Migrator<DB>
 where
     DB: SupportedDatabase,
 {
-    /// Creates a migrator configured by `dialect`. `Migrator::default` uses
-    /// [`Dialect::postgres`], [`Dialect::mysql`] or [`Dialect::sqlite`]; pass
-    /// an adjusted one to change its lock, DDL behaviour, table prefix or
-    /// schema, for example no lock behind a transaction pooling proxy such as
-    /// `PgBouncer`.
+    /// Creates a migrator with the settings in `dialect`.
+    ///
+    /// `Migrator::default` uses [`Dialect::postgres`], [`Dialect::mysql`] or
+    /// [`Dialect::sqlite`]. Pass your own dialect to change the lock, DDL
+    /// behaviour, table prefix or schema. For example, turn off the lock when
+    /// you connect through a transaction pooler such as `PgBouncer`.
     ///
     /// # Example
     /// ```rust
@@ -138,14 +139,14 @@ where
         }
     }
 
-    /// Adds a function which runs at the point of a run given by `hook_type`,
-    /// see [`HookType`]. The function gets the connection doing the work and a
-    /// [`HookContext`]. Functions of the same type run in the order they were
-    /// added, and one which fails stops the run.
+    /// Adds a function that runs at the point given by `hook_type` (see
+    /// [`HookType`]). It gets the connection and a [`HookContext`].
     ///
-    /// The function returns a boxed future so it can borrow the connection,
-    /// which a plain `fn` or a closure does by wrapping its body in
-    /// `Box::pin(async move { .. })`.
+    /// Hooks of the same type run in the order you add them. If one fails, the
+    /// run stops.
+    ///
+    /// The function must return a boxed future so it can borrow the
+    /// connection. Wrap its body in `Box::pin(async move { .. })`.
     pub fn add_hook(
         &mut self,
         hook_type: HookType,
@@ -214,7 +215,8 @@ where
             .await
     }
 
-    /// Dialect holding the configuration and SQL the migrator runs
+    /// Returns the dialect, which holds the settings and the SQL the migrator
+    /// runs
     #[must_use]
     pub fn dialect(&self) -> &Dialect<DB> {
         &self.dialect
@@ -226,16 +228,11 @@ where
         &self.migrations
     }
 
-    /// Adds a list of migrations to the migrator.
-    ///
-    /// This method accepts a vector of migrations and adds each one
-    /// individually to ensure proper handling of migration relationships
-    /// and duplicates.
+    /// Adds many migrations at once. Each one is added with
+    /// [`Migrator::add_migration`].
     ///
     /// # Errors
-    /// If migration is added with same app and name but inconsistent value i.e
-    /// its parents, run before, replaces and is atomic differ and do not have
-    /// same number of operation
+    /// Same as [`Migrator::add_migration`]
     pub fn add_migrations(&mut self, migrations: Vec<BoxMigration<DB>>) -> Result<(), Error> {
         for migration in migrations {
             self.add_migration(migration)?;
@@ -243,15 +240,18 @@ where
         Ok(())
     }
 
-    /// Adds a single migration to the migrator.
+    /// Adds one migration. Its parents, `replaces` and `run_before` migrations
+    /// are added too. Adding the same migration twice is fine.
     ///
     /// # Errors
-    /// If migration is added with same app and name but inconsistent value i.e
-    /// its parents, run before, replaces and is atomic differ and do not have
-    /// same number of operation
+    /// - [`Error::InconsistentMigration`] if a migration with the same app and
+    ///   name was already added but is different: other parents, `replaces`,
+    ///   `run_before`, `is_atomic` or number of operations.
+    /// - [`Error::InvalidVirtualMigration`] if a virtual migration has parents,
+    ///   operations, `replaces` or `run_before`.
     pub fn add_migration(&mut self, migration: BoxMigration<DB>) -> Result<(), Error> {
         if migration.is_virtual() {
-            // Virtual migrations must not have any fields other than app/name
+            // a virtual migration can only have an app and a name
             if !migration.parents().is_empty()
                 || !migration.operations().is_empty()
                 || !migration.replaces().is_empty()
@@ -259,7 +259,7 @@ where
             {
                 return Err(Error::InvalidVirtualMigration);
             }
-            // Only add virtual migration if not already present
+            // add it only if it isn't there yet
             if self.migrations.contains(&migration) {
                 return Ok(());
             }
@@ -273,8 +273,7 @@ where
                 .find(|(_, elem)| elem == &&migration)
             {
                 if found_migration.is_virtual() {
-                    // Replace the placeholder virtual migration with the
-                    // concrete one
+                    // swap the virtual placeholder for the real migration
                     self.migrations.remove(migration_index);
                 } else if found_migration.parents() != migration.parents()
                     || found_migration.operations().len() != migration.operations().len()
@@ -282,20 +281,20 @@ where
                     || found_migration.run_before() != migration.run_before()
                     || found_migration.is_atomic() != migration.is_atomic()
                 {
-                    // Non-virtual duplicate with different definition
+                    // same app and name, but a different migration
                     return Err(Error::InconsistentMigration {
                         app: migration.app().to_string(),
                         name: migration.name().to_string(),
                     });
                 } else {
-                    // Non-virtual consistent duplicate — already registered
+                    // the same migration was already added
                     skip_add = true;
                 }
             }
 
             if !skip_add {
-                // Add this migration and recursively register its parents,
-                // replaces, and run_before migrations
+                // add it, then its parents, replaces and run_before
+                // migrations (and theirs, and so on)
                 let migration_parents = migration.parents();
                 let migration_replaces = migration.replaces();
                 let migration_run_before = migration.run_before();
@@ -316,10 +315,9 @@ where
         Ok(())
     }
 
-    /// Get name of table which is used for storing migrations related
-    /// information in database
+    /// Returns the name of the table that stores applied migrations.
     ///
-    /// Format depends on the prefix and schema of the dialect:
+    /// The name depends on the prefix and schema of the dialect:
     /// - With schema: `{schema}._sqlx_migrator_migrations`
     /// - With prefix: `_{prefix}_sqlx_migrator_migrations`
     /// - With both: `{schema}._{prefix}_sqlx_migrator_migrations`
@@ -345,9 +343,9 @@ where
         self.dialect.table_name()
     }
 
-    /// Get name of the meta table which records the migrator's internal
-    /// migrations. It follows the same prefix and schema rules as
-    /// [`Migrator::table_name`].
+    /// Returns the name of the meta table. The migrator uses it to track
+    /// changes to its own tables. It follows the same prefix and schema rules
+    /// as [`Migrator::table_name`].
     ///
     /// # Examples
     /// ```rust
@@ -366,12 +364,11 @@ where
         self.dialect.meta_table_name()
     }
 
-    /// Ensure the migration table exists, creating or upgrading it with the
-    /// dialect's internal migrations
+    /// Creates the migration table if it is missing, or upgrades it
     ///
     /// # Errors
-    /// If the SQL fails or the meta table records an internal migration this
-    /// crate does not know
+    /// If the SQL fails, or the meta table has an internal migration this
+    /// version of the crate does not know
     pub(crate) async fn ensure_migration_table_exists(
         &self,
         connection: &mut <DB as Database>::Connection,
@@ -383,7 +380,7 @@ where
         internal_migration::ensure_tables::<DB>(connection, &sql.internal).await
     }
 
-    /// Drop the migration and meta tables if they exist
+    /// Deletes the migration and meta tables if they exist
     ///
     /// # Errors
     /// If the SQL fails
@@ -394,7 +391,7 @@ where
         DB::execute(connection, &self.dialect.sql().drop_tables).await
     }
 
-    /// Record a migration as applied. `execution_time` is zero when no
+    /// Saves a migration as applied. `execution_time` is zero when no
     /// operation ran
     ///
     /// # Errors
@@ -420,9 +417,9 @@ where
         Ok(())
     }
 
-    /// Record a migration which is about to run as failed. It is marked
-    /// successful by [`Migrator::finish_migration_in_db_table`], so a
-    /// migration which fails part way stays recorded as failed
+    /// Saves a migration that is about to run as failed.
+    /// [`Migrator::finish_migration_in_db_table`] marks it as successful at
+    /// the end, so a migration that fails halfway stays marked as failed
     ///
     /// # Errors
     /// If the SQL fails
@@ -441,8 +438,8 @@ where
         Ok(())
     }
 
-    /// Mark a migration recorded by [`Migrator::start_migration_in_db_table`]
-    /// as successful
+    /// Marks a migration saved by [`Migrator::start_migration_in_db_table`] as
+    /// successful
     ///
     /// # Errors
     /// If the SQL fails
@@ -465,7 +462,7 @@ where
         Ok(())
     }
 
-    /// Remove a migration from the applied ones
+    /// Removes a migration from the migration table
     ///
     /// # Errors
     /// If the SQL fails
@@ -483,12 +480,12 @@ where
         Ok(())
     }
 
-    /// Fetch the applied migrations, creating or upgrading the migration
-    /// table first
+    /// Returns the applied migrations. Creates or upgrades the migration table
+    /// first if needed.
     ///
     /// # Errors
-    /// If the SQL fails or the meta table records an internal migration this
-    /// crate does not know
+    /// If the SQL fails, or the meta table has an internal migration this
+    /// version of the crate does not know
     pub async fn fetch_applied_migration_from_db(
         &self,
         connection: &mut <DB as Database>::Connection,
@@ -497,10 +494,10 @@ where
         DB::fetch_rows(connection, &self.dialect.sql().fetch_rows).await
     }
 
-    /// Take the lock of the dialect's [`LockStrategy`]
+    /// Takes the lock set by the dialect's [`LockStrategy`]
     ///
     /// # Errors
-    /// If the SQL fails or the lock row is held by another run
+    /// If the SQL fails, or another run already holds the lock row
     pub(crate) async fn lock<'connection>(
         &self,
         connection: &'connection mut <DB as Database>::Connection,
@@ -522,11 +519,12 @@ where
         Ok(Locked(Held::Connection(connection)))
     }
 
-    /// Release the lock taken by [`Migrator::lock`]. A transaction lock commits
-    /// its transaction when `succeeded` and rolls it back otherwise
+    /// Releases the lock taken by [`Migrator::lock`]. For a transaction lock,
+    /// the transaction is committed if `succeeded` is `true` and rolled back
+    /// if not
     ///
     /// # Errors
-    /// If the SQL fails or the transaction cannot be committed
+    /// If the SQL fails or the transaction can't be committed
     pub(crate) async fn unlock(
         &self,
         locked: Locked<'_, DB>,
@@ -563,7 +561,8 @@ where
         Ok(())
     }
 
-    /// Begin the transaction holding the lock of a transaction lock strategy
+    /// Starts the transaction that holds the lock for a transaction lock
+    /// strategy
     async fn begin_locked_transaction<'connection>(
         &self,
         connection: &'connection mut <DB as Database>::Connection,
@@ -573,8 +572,8 @@ where
             return Err(Error::UnsupportedLockStrategy { strategy });
         };
         let mut transaction = connection.begin().await?;
-        // the advisory lock keeps two nodes from creating the tables at once,
-        // which a table lock cannot since the table has to exist to be locked
+        // the advisory lock stops two processes from creating the tables at
+        // once. A table lock can't do this, since the table must exist first
         DB::execute_bound(&mut transaction, &locks.advisory, &[&self.table_name()]).await?;
         DB::execute(&mut transaction, &locks.after_lock).await?;
         let table_lock = match strategy {
@@ -589,7 +588,7 @@ where
         Ok(Locked(Held::Transaction(transaction)))
     }
 
-    /// Insert the lock row
+    /// Adds the lock row
     async fn take_row_lock(
         &self,
         connection: &mut <DB as Database>::Connection,
@@ -598,8 +597,8 @@ where
         if let Some(create_schema) = self.dialect.create_schema_statement() {
             DB::execute(connection, create_schema).await?;
         }
-        // two processes creating the table at once may fail one of them, the
-        // statement taking the lock then reports a table which is missing
+        // if two processes create the table at once, one may fail. Ignore it:
+        // if the table is really missing, taking the lock below fails
         if let Err(error) = DB::execute(connection, &sql.row_lock.create_table).await {
             tracing::debug!(%error, "creating the lock table failed");
         }
@@ -613,9 +612,10 @@ where
         }
     }
 
-    /// Drop the lock table of [`LockStrategy::Row`] if it exists. Call it
-    /// after [`Migrator::drop_migration_table_if_exists`] once nothing is
-    /// locked, since the table holds the row of the lock
+    /// Deletes the lock table used by [`LockStrategy::Row`] if it exists.
+    ///
+    /// The lock row lives in this table, so only call it when nothing holds
+    /// the lock, after [`Migrator::drop_migration_table_if_exists`].
     ///
     /// # Errors
     /// If the SQL fails
@@ -626,14 +626,15 @@ where
         DB::execute(connection, &self.dialect.sql().drop_lock_table).await
     }
 
-    /// The heads of every app in migration list order
+    /// Returns the head of every app, in the order the migrations were added.
+    /// A head is a migration that no other migration in its app comes after.
     ///
     /// # Errors
-    /// If a migration refers to one which is not in the migration list, is
-    /// replaced twice or is replaced by a migration it replaces
+    /// If a migration points to one that was not added, is replaced twice, or
+    /// is replaced by a migration it also replaces
     pub fn heads(&self) -> Result<Vec<&BoxMigration<DB>>, Error> {
         let relations = Relations::new(self.migrations())?;
-        // the indexes come in migration list order
+        // the indexes are in the order the migrations were added
         Ok(relations
             .heads()
             .into_iter()
@@ -641,12 +642,13 @@ where
             .collect())
     }
 
-    /// Ensures every app has one head. Two heads mean two migrations were
-    /// written next to each other without one depending on the other.
+    /// Checks that every app has only one head. Two heads usually mean two
+    /// migrations were written at the same time and neither depends on the
+    /// other.
     ///
     /// # Errors
     /// [`Error::MultipleHeads`] for the first app with more than one head, or
-    /// the errors of [`Migrator::heads`]
+    /// any error from [`Migrator::heads`]
     pub fn check_heads(&self) -> Result<(), Error> {
         let mut apps = Vec::<(&str, Vec<&str>)>::new();
         for head in self.heads()? {
@@ -666,22 +668,18 @@ where
         }
     }
 
-    /// Generate migration plan using pre-fetched applied migration rows.
+    /// Returns the migrations a plan would run, in the order they would run.
     ///
-    /// This is the core plan-generation logic that performs **no database
-    /// access**. It is useful when you have already called
-    /// [`Migrator::fetch_applied_migration_from_db`] (e.g., to
-    /// display status alongside the plan) and want to avoid a redundant
-    /// database round-trip.
+    /// This does **not** touch the database. Pass in the rows you got from
+    /// [`Migrator::fetch_applied_migration_from_db`], so you don't have to
+    /// query the database twice.
     ///
-    /// If `plan` is `None`, returns all migrations in apply order. If `plan`
-    /// is `Some`, processes the plan using the supplied
-    /// `applied_migration_sql_rows`.
+    /// With `plan` set to `None`, it returns every migration in apply order.
     ///
     /// # Errors
-    /// Returns an error if the migration list is empty, contains unresolved
-    /// virtual migrations, has a dependency deadlock, or if the plan
-    /// references an app/migration that does not exist.
+    /// If no migrations were added, a virtual migration is not replaced, the
+    /// migrations depend on each other in a loop, or the plan names an app or
+    /// migration that does not exist.
     pub fn generate_migration_plan(
         &self,
         plan: Option<&Plan>,
@@ -692,9 +690,8 @@ where
                 message: "no migrations are added to the migration list".to_string(),
             });
         }
-        // if there is any virtual migration which is not replaced then return
-        // error since virtual migration should only be used for replacing
-        // another migration
+        // a virtual migration is only a stand-in for one being replaced, so
+        // one that is left over is an error
         if self
             .migrations()
             .iter()
@@ -710,8 +707,8 @@ where
         let relations = Relations::new(self.migrations())?;
         let order = relations.order()?;
 
-        // if plan is provided then modify migration list according to plan else
-        // return all migration in order of apply
+        // with a plan, keep only the migrations it needs. Without one, return
+        // every migration in apply order
         let order = if let Some(some_plan) = plan {
             let applied_keys: HashSet<(&str, &str)> = applied_migration_sql_rows
                 .iter()
@@ -747,15 +744,14 @@ where
             .collect())
     }
 
-    /// Ensures no pending migrations are present.
+    /// Checks that every migration has been applied.
     ///
-    /// This is useful as an application startup check to refuse serving until
-    /// all migrations are applied.
+    /// Use it when your app starts, so it doesn't run against an old database.
     ///
     /// # Errors
-    /// Returns [`Error::PendingMigrationPresent`] when at least one migration
-    /// is pending, [`Error::MultipleHeads`] when an app has more than one head,
-    /// or other errors when plan generation fails
+    /// [`Error::PendingMigrationPresent`] if a migration still needs to run,
+    /// [`Error::MultipleHeads`] if an app has more than one head, or any
+    /// error from building the plan
     pub async fn check_pending(
         &self,
         connection: &mut <DB as Database>::Connection,
@@ -769,18 +765,15 @@ where
         Ok(())
     }
 
-    /// Generate migration status using pre-fetched applied migration rows.
+    /// Returns every migration in apply order, each with its row from the
+    /// migration table if it was applied. Returns an empty list if no
+    /// migrations were added.
     ///
-    /// This is the core status logic which performs **no database access**.
-    /// It is useful when you have already called
-    /// [`Migrator::fetch_applied_migration_from_db`] for another
-    /// purpose and want to avoid a redundant database round-trip. Returns
-    /// every migration in apply order paired with a reference to its applied
-    /// migration row when applied, or an empty list when no migrations are
-    /// added.
+    /// This does **not** touch the database. Pass in the rows you got from
+    /// [`Migrator::fetch_applied_migration_from_db`].
     ///
     /// # Errors
-    /// If plan generation fails
+    /// If building the plan fails
     pub fn status<'get>(
         &self,
         applied_migration_sql_rows: &'get [AppliedMigrationSqlRow],
@@ -804,24 +797,21 @@ where
             .collect())
     }
 
-    /// Prune the migration table by deleting applied migration entries which
-    /// no longer have a corresponding migration in the migration list.
+    /// Deletes rows from the migration table for migrations that are no
+    /// longer in your code. Returns how many rows were deleted.
     ///
-    /// This is useful for cleaning up the migration table after migrations
-    /// are removed from the codebase, since such entries would otherwise
-    /// linger in the migration table forever. Returns the number of pruned
-    /// entries.
+    /// Use it after you remove old migrations from your code. Without it,
+    /// their rows stay in the table forever.
     ///
     /// # Errors
-    /// If fetching or deleting applied migrations fails
+    /// If reading or deleting the rows fails
     pub async fn prune(
         &self,
         connection: &mut <DB as Database>::Connection,
     ) -> Result<usize, Error> {
         tracing::debug!("pruning unknown applied migrations");
         let mut locked = self.lock(connection).await?;
-        // store result of pruning so that lock is unlocked before returning
-        // result
+        // keep the result so the lock is released before returning
         let result = async {
             let connection = locked.connection();
             let applied_migrations = self.fetch_applied_migration_from_db(connection).await?;
@@ -842,29 +832,27 @@ where
             Ok(pruned_count)
         }
         .await;
-        // unlock before returning; if both prune and unlock fail, the prune
-        // error takes precedence over the unlock error.
+        // release the lock. If both pruning and unlocking fail, return the
+        // pruning error
         let unlock_result = self.unlock(locked, result.is_ok()).await;
         result.and_then(|count| unlock_result.map(|()| count))
     }
 
-    /// Removes the migrations which started running and never finished from
-    /// the migration table, so they run again. Returns the number of removed
-    /// entries.
+    /// Deletes the rows of migrations that started but never finished, so they
+    /// run again next time. Returns how many rows were deleted.
     ///
-    /// Only the migration table is changed: the operations of a failed
-    /// migration ran partly, so the database has to be fixed by hand first.
+    /// Only the migration table changes. A failed migration may have changed
+    /// part of the database, so fix the database by hand first.
     ///
     /// # Errors
-    /// If fetching or deleting failed migrations fails
+    /// If reading or deleting the failed rows fails
     pub async fn repair(
         &self,
         connection: &mut <DB as Database>::Connection,
     ) -> Result<usize, Error> {
         tracing::debug!("repairing failed migrations");
         let mut locked = self.lock(connection).await?;
-        // store result of repairing so that lock is unlocked before returning
-        // result
+        // keep the result so the lock is released before returning
         let result = async {
             let connection = locked.connection();
             let applied_migrations = self.fetch_applied_migration_from_db(connection).await?;
@@ -878,19 +866,21 @@ where
             Ok(failed_count)
         }
         .await;
-        // unlock before returning; if both repair and unlock fail, the repair
-        // error takes precedence over the unlock error.
+        // release the lock. If both repairing and unlocking fail, return the
+        // repairing error
         let unlock_result = self.unlock(locked, result.is_ok()).await;
         result.and_then(|count| unlock_result.map(|()| count))
     }
 
-    /// Records the migrations an old migrator reports as applied, skipping
-    /// ones this migrator does not know or which are already recorded.
-    /// Applied times are not preserved. Use it to move from another
-    /// migration system or to rename the migration table.
+    /// Marks the migrations that `old_migrator` has applied as applied here
+    /// too. Migrations this migrator doesn't know, or already has, are
+    /// skipped. The old applied times are not kept.
+    ///
+    /// Use it to move from another migration tool, or to rename the migration
+    /// table.
     ///
     /// # Errors
-    /// If sync cannot be completed
+    /// If the sync can't be completed
     pub async fn sync<O>(
         &self,
         connection: &mut <DB as Database>::Connection,
@@ -901,7 +891,7 @@ where
     {
         tracing::debug!("syncing old migrator");
         let mut locked = self.lock(connection).await?;
-        // Use a block to ensure the lock is released before returning
+        // keep the result so the lock is released before returning
         let result = async {
             let connection = locked.connection();
             let old_migrator_applied_migrations =
@@ -917,7 +907,7 @@ where
                 .iter()
                 .map(|row| (row.app(), row.name()))
                 .collect::<HashSet<_>>();
-            // synced migrations are recorded as one batch
+            // all synced migrations get the same batch number
             let batch = next_batch(&already_applied_migration);
             for migration in old_migrator_applied_migrations {
                 let key = (migration.app(), migration.name());
@@ -934,23 +924,22 @@ where
             Ok(())
         }
         .await;
-        // unlock before returning; if both sync and unlock fail, the sync
-        // error takes precedence over the unlock error.
+        // release the lock. If both syncing and unlocking fail, return the
+        // syncing error
         let unlock_result = self.unlock(locked, result.is_ok()).await;
         result.and(unlock_result)
     }
 
-    /// Run provided plan migrations. Fails with [`Error::MultipleHeads`] before
-    /// anything runs when an app has more than one head, see
-    /// [`Migrator::check_heads`].
+    /// Runs the migrations in `plan`.
     ///
-    /// Returns a [`RunReport`] listing every migration which was applied or
-    /// reverted along with the time each one took. Progress is emitted as
-    /// `tracing` events at `info` level inside a span per run and per
-    /// migration.
+    /// Returns a [`RunReport`] with every migration that was applied or
+    /// reverted, and how long each one took. Progress is logged with `tracing`
+    /// at `info` level, in one span for the run and one for each migration.
     ///
     /// # Errors
-    /// If failed to run provided plan migrations
+    /// [`Error::MultipleHeads`] before anything runs if an app has more than
+    /// one head (see [`Migrator::check_heads`]), or any error while running
+    /// the plan
     pub async fn run(
         &self,
         connection: &mut <DB as Database>::Connection,
@@ -965,11 +954,10 @@ where
             tracing::debug!("running plan {:?}", plan);
             self.check_heads()?;
             let mut locked = self.lock(connection).await?;
-            // store result of applying migration so that we can unlock lock
-            // before returning result
+            // keep the result so the lock is released before returning
             let result = run_plan(self, locked.connection(), plan).await;
-            // unlock before returning; if both migration and unlock fail, the
-            // migration error takes precedence over the unlock error.
+            // release the lock. If both the run and unlocking fail, return
+            // the run error
             let unlock_result = self.unlock(locked, result.is_ok()).await;
             let report = result.and_then(|report| unlock_result.map(|()| report))?;
             tracing::info!(

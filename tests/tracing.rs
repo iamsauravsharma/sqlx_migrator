@@ -1,6 +1,5 @@
-//! Integration test for the tracing spans and events emitted by
-//! `Migrator::run`. Kept in its own binary as a single test because it installs
-//! a global subscriber.
+//! Test for the tracing spans and events that `Migrator::run` emits. It has its
+//! own binary with a single test because it installs a global subscriber.
 #![cfg(all(test, feature = "sqlite"))]
 
 #[cfg(test)]
@@ -44,8 +43,8 @@ mod tests {
         migrator
     }
 
-    /// Minimal subscriber collecting span names and event messages with their
-    /// fields, enough to assert what the migrator emits.
+    /// A minimal subscriber that collects span names and event messages with
+    /// their fields, enough to check what the migrator emits.
     #[derive(Default)]
     struct Collector {
         spans: Mutex<Vec<String>>,
@@ -97,8 +96,8 @@ mod tests {
         let collector = Arc::new(Collector::default());
         let mut connection = connection().await;
         let migrator = migrator();
-        // a global subscriber so callsite interest is not cached as "never" by
-        // another thread first; this binary therefore holds only this test
+        // use a global subscriber so another thread can't first cache callsite
+        // interest as "never". That's why this binary holds only this test
         subscriber::set_global_default(Arc::clone(&collector)).unwrap();
         migrator
             .run(&mut connection, &Plan::apply_all())

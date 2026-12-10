@@ -1,7 +1,7 @@
 use super::*;
 use crate::operation::{from_fn, from_fn_irreversible};
 
-/// Migration of the `main` app running the function operations of the test.
+/// A `main` app migration that runs the test's function operations.
 struct FnMigration;
 
 impl Migration<Sqlite> for FnMigration {
@@ -45,7 +45,7 @@ impl Migration<Sqlite> for FnMigration {
     }
 }
 
-/// Creates and drops a table with functions, and runs them through a migrator.
+/// Creates and drops a table with function operations, run through a migrator.
 #[tokio::test]
 async fn function_operations_run_up_and_down() {
     let mut migrator = Migrator::<Sqlite>::default();
@@ -56,8 +56,8 @@ async fn function_operations_run_up_and_down() {
     assert!(sqlite_table_exists(&mut conn, "fn_sample").await);
     assert!(sqlite_table_exists(&mut conn, "fn_seed").await);
 
-    // operations are reverted in reverse order and the irreversible one stops
-    // the revert, which rolls the migration back
+    // operations are reverted in reverse order. The irreversible one stops the
+    // revert, which rolls the migration back
     assert!(matches!(
         migrator.run(&mut conn, &Plan::revert_all()).await,
         Err(Error::IrreversibleOperation)
@@ -66,7 +66,7 @@ async fn function_operations_run_up_and_down() {
 }
 
 /// A function operation without a down function is irreversible, and the
-/// destructible flag is passed on.
+/// destructible flag is kept.
 #[tokio::test]
 async fn function_operation_flags() {
     let mut conn = make_conn().await;

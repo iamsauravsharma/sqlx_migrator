@@ -1,5 +1,5 @@
-//! Running a plan: the [`RunReport`] it returns and the functions applying and
-//! reverting migrations while the lock is held
+//! Runs a plan: applies or reverts migrations while the lock is held, and
+//! builds the [`RunReport`]
 
 use sqlx::{Connection as _, Database};
 use tracing::Instrument as _;
@@ -9,8 +9,7 @@ use super::{BoxMigration, Migrator, SupportedDatabase};
 use crate::error::Error;
 use crate::migration::AppliedMigrationSqlRow;
 
-/// Record of a single migration which was applied or reverted by
-/// [`Migrator::run`].
+/// One migration that [`Migrator::run`] applied or reverted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunRecord {
     app: String,
@@ -19,7 +18,7 @@ pub struct RunRecord {
 }
 
 impl RunRecord {
-    /// Application name of the migration
+    /// App name of the migration
     #[must_use]
     pub fn app(&self) -> &str {
         &self.app
@@ -31,15 +30,15 @@ impl RunRecord {
         &self.name
     }
 
-    /// Time taken to apply or revert the migration, including updating the
-    /// migration table
+    /// How long it took to apply or revert the migration, including the
+    /// update to the migration table
     #[must_use]
     pub fn elapsed(&self) -> std::time::Duration {
         self.elapsed
     }
 }
 
-/// Summary returned by [`Migrator::run`] describing what the run did.
+/// What a [`Migrator::run`] did.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunReport {
     apply: bool,
@@ -48,47 +47,46 @@ pub struct RunReport {
 }
 
 impl RunReport {
-    /// Returns `true` when the run applied migrations and `false` when it
-    /// reverted them
+    /// `true` if the run applied migrations, `false` if it reverted them
     #[must_use]
     pub fn is_apply(&self) -> bool {
         self.apply
     }
 
-    /// Returns `true` when the run was fake, i.e. only the migration table
-    /// was updated and no operation was executed
+    /// `true` if the run was fake: only the migration table changed and no
+    /// operation ran
     #[must_use]
     pub fn is_fake(&self) -> bool {
         self.fake
     }
 
-    /// Migrations which were applied or reverted, in execution order
+    /// Migrations that were applied or reverted, in the order they ran
     #[must_use]
     pub fn records(&self) -> &[RunRecord] {
         &self.records
     }
 
-    /// Number of migrations which were applied or reverted
+    /// How many migrations were applied or reverted
     #[must_use]
     pub fn len(&self) -> usize {
         self.records.len()
     }
 
-    /// Returns `true` when the run did nothing
+    /// `true` if the run did nothing
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.records.is_empty()
     }
 
-    /// Total time spent across all migrations
+    /// Total time taken by all migrations
     #[must_use]
     pub fn total_elapsed(&self) -> std::time::Duration {
         self.records.iter().map(RunRecord::elapsed).sum()
     }
 }
 
-/// Batch number for the migrations a run records, one more than the highest
-/// batch in the migration table
+/// Batch number for a new run: one more than the highest batch in the
+/// migration table
 pub(super) fn next_batch(applied_rows: &[AppliedMigrationSqlRow]) -> i32 {
     applied_rows
         .iter()
@@ -98,10 +96,11 @@ pub(super) fn next_batch(applied_rows: &[AppliedMigrationSqlRow]) -> i32 {
         + 1
 }
 
-/// Applies one migration and records it in the migration table. A non atomic
-/// migration is recorded as failed before its operations run and marked
-/// successful after the last one, so one which fails part way stays recorded
-/// as failed instead of being run again on top of what it already changed.
+/// Applies one migration and saves it in the migration table.
+///
+/// A non atomic migration is saved as failed before it runs and marked as
+/// successful at the end. If it fails halfway, it stays marked as failed, so it
+/// isn't run again on top of the changes it already made.
 async fn apply_migration<DB>(
     migrator: &Migrator<DB>,
     connection: &mut <DB as Database>::Connection,
@@ -177,8 +176,7 @@ async fn revert_migration<DB>(
 where
     DB: SupportedDatabase,
 {
-    // Reverse operation since last applied operation need
-    // to be reverted first
+    // undo the operations in reverse, last one first
     let mut operations = migration.operations();
     operations.reverse();
 
@@ -222,8 +220,8 @@ where
     Ok(())
 }
 
-/// Runs the plan while the lock is held. Split out of [`Migrator::run`] so
-/// the lock is always released whatever the outcome.
+/// Runs the plan while the lock is held. It is separate from
+/// [`Migrator::run`] so the lock is always released, even on errors.
 pub(super) async fn run_plan<DB>(
     migrator: &Migrator<DB>,
     connection: &mut <DB as Database>::Connection,
@@ -240,7 +238,7 @@ where
         });
     }
     let plan_migrations = migrator.generate_migration_plan(Some(plan), &applied_rows)?;
-    // the transaction lock holds the whole plan in one transaction
+    // a transaction lock runs the whole plan in one transaction
     if !plan.fake
         && migrator.dialect().lock_strategy().in_transaction()
         && plan_migrations
@@ -264,13 +262,13 @@ where
                 .to_string(),
         });
     }
-    // migrations applied by this run share the next batch number
+    // every migration applied in this run gets the same batch number
     let batch = next_batch(&applied_rows);
     if !plan.grouped {
         return execute_plan(migrator, connection, plan, plan_migrations, batch).await;
     }
-    // everything runs in one transaction, which is rolled back when anything
-    // fails. The transactions of the migrations nest inside of it
+    // run everything in one transaction and roll it all back if anything
+    // fails. Each migration's own transaction runs inside this one
     let mut transaction = connection.begin().await?;
     match execute_plan(migrator, &mut transaction, plan, plan_migrations, batch).await {
         Ok(report) => {
@@ -286,8 +284,7 @@ where
     }
 }
 
-/// Runs the migrations of the plan one after the other, with the run hooks
-/// around them
+/// Runs the plan's migrations one by one, with the run hooks before and after
 async fn execute_plan<DB>(
     migrator: &Migrator<DB>,
     connection: &mut <DB as Database>::Connection,

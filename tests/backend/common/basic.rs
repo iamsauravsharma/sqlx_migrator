@@ -53,7 +53,7 @@ where
     harness.teardown(test);
 }
 
-/// A fake run records rows without executing operations.
+/// A fake run records rows without running operations.
 pub(crate) async fn fake_apply<H>(harness: &H, test: &str)
 where
     H: Harness,
@@ -74,8 +74,8 @@ where
     harness.teardown(test);
 }
 
-/// A failing atomic migration never records a migration table row. Whether its
-/// DDL survives depends on the backend.
+/// A failing atomic migration never leaves a row in the migration table.
+/// Whether its DDL stays depends on the database.
 pub(crate) async fn failed_atomic_migration<H>(harness: &H, test: &str)
 where
     H: Harness,
@@ -110,8 +110,8 @@ where
     harness.teardown(test);
 }
 
-/// Syncing from an old migrator records only migrations the new migrator
-/// knows and is idempotent.
+/// Syncing from an old migrator records only migrations the new migrator knows,
+/// and running it again changes nothing.
 pub(crate) async fn sync<H>(harness: &H, test: &str)
 where
     H: Harness,
@@ -135,8 +135,8 @@ where
     harness.teardown(test);
 }
 
-/// Prune removes migration table rows without a matching migration and
-/// nothing else, and the table rejects duplicate rows.
+/// Prune removes migration table rows that have no matching migration, and
+/// nothing else. The table also rejects duplicate rows.
 pub(crate) async fn prune<H>(harness: &H, test: &str)
 where
     H: Harness,
@@ -164,9 +164,9 @@ where
     harness.teardown(test);
 }
 
-/// A grouped plan which fails leaves nothing behind where DDL is rolled back,
-/// and one which succeeds applies everything. A backend which commits DDL
-/// implicitly keeps what was committed before the failure.
+/// A failed grouped plan leaves nothing behind when the database rolls back
+/// DDL, and a successful one applies everything. A database that commits DDL
+/// right away keeps what was committed before the failure.
 pub(crate) async fn grouped_plan<H>(harness: &H, test: &str)
 where
     H: Harness,

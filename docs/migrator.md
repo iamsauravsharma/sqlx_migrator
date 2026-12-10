@@ -1,27 +1,45 @@
 ## Migration table
 
-Applied migrations go in `_sqlx_migrator_migrations` (optional prefix and schema via
-`Dialect::postgres_with` and friends). Each row has `app`, `name`, `applied_time`,
-`success`, `execution_time_ns` and `batch` (migrations applied by one run share it).
-The migrator creates and upgrades the table itself.
+The migrator keeps track of applied migrations in a table named
+`_sqlx_migrator_migrations`. It creates this table and keeps it up to date on
+its own. To add a prefix or use a schema, use `Dialect::postgres_with` (or the
+same function for your database).
 
-A non atomic migration is recorded as failed before it runs. If it fails, runs are
-refused with `Error::FailedMigration` until you fix the database and run `repair`.
-Atomic migrations are recorded in their own transaction and never leave a failed row.
+Each row stores:
+
+- `app` and `name`: which migration it is.
+- `applied_time`: when it was applied.
+- `success`: whether it finished.
+- `execution_time_ns`: how long it took, in nanoseconds.
+- `batch`: the run that applied it. Migrations applied in the same run share
+  the same batch.
+
+## Failed migrations
+
+Atomic migrations run inside a transaction. If one fails, nothing changes and
+no row is left behind.
+
+Non atomic migrations are saved as failed before they start, and marked as
+successful when they finish. If one fails halfway, the database may be only
+partly changed. The migrator then refuses to run with `Error::FailedMigration`
+until you:
+
+1. Fix the database by hand.
+2. Run `repair` to remove the failed row.
 
 ## Locking
 
-Choose how two processes are kept from migrating at once with
-`Dialect::set_lock_strategy`:
+A lock stops two processes from running migrations at the same time. Pick one
+with `Dialect::set_lock_strategy`:
 
-| `LockStrategy` | |
+| `LockStrategy` | What it does |
 | --- | --- |
-| `Advisory` | Connection lock. Default on Postgres and MySQL. |
+| `Advisory` | Locks the connection. Default on Postgres and MySQL. |
 | `None` | No lock. Default on SQLite. |
-| `Row` | A row in `_sqlx_migrator_lock`, works everywhere without a session. |
-| `TransactionAdvisory` | Postgres. One transaction runs the whole plan, so every migration must be atomic. |
-| `TableShareUpdateExclusive` | Postgres. Like the above, plus a table lock that allows reads. |
-| `TableAccessExclusive` | Postgres. Like the above, plus a table lock that blocks reads. |
+| `Row` | Adds a row to `_sqlx_migrator_lock`. Works on every database. |
+| `TransactionAdvisory` | Postgres only. Runs the whole plan in one transaction, so every migration must be atomic. |
+| `TableShareUpdateExclusive` | Postgres only. Same as above, and also locks the table. Others can still read it. |
+| `TableAccessExclusive` | Postgres only. Same as above, but others can't read the table either. |
 
 ```rust,ignore
 use sqlx::Postgres;
@@ -34,5 +52,8 @@ let dialect = Dialect::postgres()
 let migrator = Migrator::<Postgres>::new(dialect);
 ```
 
-MySQL commits most DDL implicitly, so a failed atomic migration cannot be rolled back there,
-and neither can a grouped plan (`Plan::grouped`).
+## MySQL
+
+MySQL saves most schema changes (such as `CREATE TABLE`) right away, even inside
+a transaction. So on MySQL, a failed atomic migration or a failed grouped plan
+(`Plan::grouped`) can't be fully rolled back.

@@ -1,30 +1,27 @@
-/// Macro for vector of [`Box`]
+/// Build a `Vec` that puts each item in a [`Box`]
 #[macro_export]
 macro_rules! vec_box {
     ($($x:expr),* $(,)?) => (vec![$(Box::new($x)),*]);
 }
 
-/// Macro for implementing the [Migration](crate::migration::Migration) trait
-/// for the provided database.
+/// Implement the [Migration](crate::migration::Migration) trait for a type.
 ///
-/// The macro covers the simple case: app, name, parents and operations. For
-/// migrations which need `replaces`, `run_before` or `is_atomic`, implement
-/// the [Migration](crate::migration::Migration) trait by hand.
+/// This covers the simple case: app, name, parents and operations. If you need
+/// `replaces`, `run_before` or `is_atomic`, implement the
+/// [Migration](crate::migration::Migration) trait yourself.
 ///
-/// The database specific macros
-/// ([`postgres_migration!`](crate::postgres_migration),
+/// [`postgres_migration!`](crate::postgres_migration),
 /// [`sqlite_migration!`](crate::sqlite_migration) and
-/// [`mysql_migration!`](crate::mysql_migration)) take the same arguments
-/// without the leading database type.
+/// [`mysql_migration!`](crate::mysql_migration) work the same way, but without
+/// the first database argument.
 ///
 /// Arguments, in order:
-/// - `$db:ty`: the type of database
-/// - `$op:ty`: The type for which the migration is being implemented
-/// - `$app_name:expr`: Name of app to be used for app variable
-/// - `$migration_name:expr`: Name of migration to be used for the `name`
-///   function
-/// - `$parents:expr`: List of parents migration.
-/// - `$operations:expr`: List of operations
+/// - `$db:ty`: the database type
+/// - `$op:ty`: the type to implement the migration for
+/// - `$app_name:expr`: the app name
+/// - `$migration_name:expr`: the migration name
+/// - `$parents:expr`: the parent migrations
+/// - `$operations:expr`: the operations
 ///
 /// ```ignore
 /// sqlx_migrator::migration!(
@@ -61,18 +58,18 @@ macro_rules! migration {
     };
 }
 
-/// Macro for building an operation from SQL files embedded at compile time.
+/// Build an operation from SQL files, read in at compile time.
 ///
-/// Paths are resolved relative to the file which invokes the macro, the same
-/// way [`include_str!`] resolves them.
+/// Paths are relative to the file that uses the macro, the same as
+/// [`include_str!`].
 ///
-/// Forms:
-/// - `include_sql!("sql/0001")` reads `sql/0001.up.sql` and `sql/0001.down.sql`
-///   and builds a reversible operation.
+/// Ways to call it:
+/// - `include_sql!("sql/0001")` reads `sql/0001.up.sql` and
+///   `sql/0001.down.sql`. The operation can be undone.
 /// - `include_sql!("a.sql", "b.sql")` or `include_sql!(up: "a.sql", down:
-///   "b.sql")` builds a reversible operation from explicit files.
-/// - `include_sql!(up: "a.sql")` builds an irreversible operation which only
-///   has an `up` step.
+///   "b.sql")` reads the two files you name. The operation can be undone.
+/// - `include_sql!(up: "a.sql")` reads only an `up` file. The operation can't
+///   be undone.
 ///
 /// ```ignore
 /// sqlx_migrator::postgres_migration!(
@@ -105,10 +102,10 @@ macro_rules! include_sql {
     };
 }
 
-/// Macro for implementing the [`migration`] macro for the `MySql`.
+/// [`migration`] for `MySql`.
 ///
-/// Takes the same arguments as [`migration`] without the leading database
-/// type.
+/// Takes the same arguments as [`migration`], without the first database
+/// argument.
 #[macro_export]
 #[cfg(feature = "mysql")]
 macro_rules! mysql_migration {
@@ -117,10 +114,10 @@ macro_rules! mysql_migration {
     };
 }
 
-/// Macro for implementing the [`migration`] macro for the `Postgres`.
+/// [`migration`] for `Postgres`.
 ///
-/// Takes the same arguments as [`migration`] without the leading database
-/// type.
+/// Takes the same arguments as [`migration`], without the first database
+/// argument.
 #[macro_export]
 #[cfg(feature = "postgres")]
 macro_rules! postgres_migration {
@@ -129,10 +126,10 @@ macro_rules! postgres_migration {
     };
 }
 
-/// Macro for implementing the [`migration`] macro for the `Sqlite`.
+/// [`migration`] for `Sqlite`.
 ///
-/// Takes the same arguments as [`migration`] without the leading database
-/// type.
+/// Takes the same arguments as [`migration`], without the first database
+/// argument.
 #[macro_export]
 #[cfg(feature = "sqlite")]
 macro_rules! sqlite_migration {

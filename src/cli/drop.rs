@@ -14,8 +14,8 @@ where
     DB: SupportedDatabase,
 {
     let mut stdout = std::io::stdout();
-    // hold lock for dropping migration table to avoid race condition where
-    // another process is applying migration and we are dropping the table
+    // hold the lock while dropping, so another process can't apply
+    // migrations while the table is being dropped
     let mut locked = migrator.lock(connection).await?;
     let result = async {
         let connection = locked.connection();
@@ -32,7 +32,7 @@ where
     .await;
     let unlock_result = migrator.unlock(locked, result.is_ok()).await;
     result.and(unlock_result)?;
-    // the lock table cannot be dropped while its row is held
+    // the lock table can't be dropped while we still hold its row
     migrator.drop_lock_table_if_exists(connection).await?;
     writeln!(stdout, "Dropped migrations table")?;
     Ok(())

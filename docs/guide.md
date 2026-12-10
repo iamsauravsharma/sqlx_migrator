@@ -1,7 +1,10 @@
 # Usage
 
-Define an [`Operation`] (the `up` / `down` work) and group operations into a
-[`Migration`]:
+There are two parts:
+
+- An [`Operation`] is one change to the database. `up` makes the change and
+  `down` undoes it.
+- A [`Migration`] is a named group of operations.
 
 ```rust,ignore
 use sqlx_migrator::error::Error;
@@ -48,13 +51,21 @@ impl Migration<sqlx::Postgres> for FirstMigration {
 }
 ```
 
+Each migration needs a unique `app` and `name`. Its parents always run before
+it.
+
 ## Shortcuts
 
-A `(up, down)` pair of strings is a reversible operation, one string an irreversible
-one, `include_sql!` embeds `.up.sql` / `.down.sql` files and `operation::from_fn` builds an
-operation from closures. The `migration!` macros
-cover the simple case; implement the trait by hand for `replaces`, `run_before` or
-`is_atomic`.
+You don't have to write a struct for every operation:
+
+- `("up sql", "down sql")`: an operation that can be undone.
+- `"up sql"`: an operation that can't be undone.
+- `include_sql!("path")`: loads SQL from `path.up.sql` and `path.down.sql`.
+- `operation::from_fn`: builds an operation from closures.
+
+The `migration!` macros (such as `postgres_migration!`) write the migration for
+you. If you need `replaces`, `run_before` or `is_atomic`, implement the
+`Migration` trait yourself.
 
 ```rust,ignore
 sqlx_migrator::postgres_migration!(
@@ -75,6 +86,8 @@ sqlx_migrator::postgres_migration!(
 
 ## Running
 
+Add your migrations to a `Migrator`, then run a plan:
+
 ```rust,ignore
 use sqlx_migrator::migrator::{Migrator, Plan};
 
@@ -85,11 +98,20 @@ let report = migrator.run(&mut *conn, &Plan::apply_all()).await.unwrap();
 migrator.run(&mut *conn, &Plan::revert_all()).await.unwrap();
 ```
 
-[`Plan`](crate::migrator::Plan) can also target an app, a migration or a count, and
-`.grouped(true)` runs the whole plan in one transaction so it is applied or reverted
-entirely or not at all (every migration must be atomic).
+A [`Plan`](crate::migrator::Plan) can apply or revert everything, one app, one
+migration or a set number of migrations.
 
-Each app must end in one head, a migration nothing else in the app comes after. Two
-migrations written side by side make two heads, and `run` fails with
-`Error::MultipleHeads` until one depends on the other (see `Migrator::heads`).
+Use `.grouped(true)` to run the whole plan in one transaction. Then either every
+migration runs or none of them do. Every migration in the plan must be atomic
+for this.
+
+## One head per app
+
+The head of an app is its last migration, the one no other migration in the
+app comes after. Each app must have exactly one head.
+
+If two people add migrations at the same time, the app can end up with two
+heads. `run` then fails with `Error::MultipleHeads`. To fix it, make one of the
+new migrations a parent of the other. `Migrator::heads` shows the current heads.
+
 Progress is logged with `tracing`.

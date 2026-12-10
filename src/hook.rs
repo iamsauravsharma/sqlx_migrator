@@ -1,20 +1,22 @@
-//! Hooks run functions at fixed points of a run
+//! Hooks are functions that run at set points during a run
 //!
-//! Register a function with [`Migrator::add_hook`](crate::Migrator::add_hook)
-//! and the [`HookType`] saying when it runs. It gets the connection doing the
-//! work, which is the transaction of an atomic migration, so a hook can set
-//! transaction scoped options such as Postgres `SET LOCAL lock_timeout`. When
-//! the lock strategy holds the whole plan in one transaction every hook runs
-//! inside it. A hook which fails stops the run and rolls back the transaction
-//! it ran in.
+//! Add one with [`Migrator::add_hook`](crate::Migrator::add_hook). The
+//! [`HookType`] says when it runs.
 //!
-//! Migration hooks are not called for a fake plan since it executes nothing.
+//! A hook gets the same connection the migration uses. For an atomic migration
+//! this is its transaction, so a hook can set options that last only for the
+//! transaction, such as Postgres `SET LOCAL lock_timeout`. If the lock strategy
+//! runs the whole plan in one transaction, every hook runs inside it.
+//!
+//! If a hook fails, the run stops and the transaction it ran in is rolled back.
+//!
+//! Migration hooks don't run for a fake plan, because nothing is executed.
 #![cfg_attr(
     feature = "postgres",
     doc = r#"
 # Example
-Give up on a lock held by another session after five seconds instead of
-waiting for ever
+If another session holds a lock, give up after five seconds instead of
+waiting forever
 ```rust,no_run
 use sqlx::{Executor as _, Postgres};
 use sqlx_migrator::hook::{HookContext, HookFuture, HookType};
@@ -32,7 +34,7 @@ fn lock_timeout<'a>(
 
 let mut migrator = Migrator::<Postgres>::default();
 migrator.add_hook(HookType::BeforeMigration, lock_timeout);
-// a closure works the same way
+// a closure works too
 migrator.add_hook(HookType::AfterRun, |_connection, context| {
     Box::pin(async move {
         println!("ran {} migrations", context.report().map_or(0, |report| report.len()));
@@ -51,7 +53,7 @@ use crate::error::Error;
 use crate::migration::Migration;
 use crate::migrator::RunReport;
 
-/// Future returned by a hook function
+/// The future a hook function returns
 pub type HookFuture<'a> = Pin<Box<dyn Future<Output = Result<(), Error>> + Send + 'a>>;
 
 pub(crate) type BoxHook<DB> = Box<
@@ -60,25 +62,25 @@ pub(crate) type BoxHook<DB> = Box<
         + Sync,
 >;
 
-/// When a hook function runs
+/// When a hook runs
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum HookType {
-    /// Once the lock is taken, before the first migration
+    /// After the lock is taken, before the first migration
     BeforeRun,
-    /// After the last migration, before the lock is released. The context has
-    /// the [`RunReport`]
+    /// After the last migration, before the lock is released. The context
+    /// holds the [`RunReport`]
     AfterRun,
-    /// Before the operations of a migration, inside its transaction when it is
-    /// atomic. The context has the migration
+    /// Before a migration's operations run. Runs inside the migration's
+    /// transaction if it is atomic. The context holds the migration
     BeforeMigration,
-    /// After the operations of a migration, inside its transaction when it is
-    /// atomic, so a failure rolls the migration back. The context has the
-    /// migration
+    /// After a migration's operations run. Runs inside the migration's
+    /// transaction if it is atomic, so a failure here rolls the migration back.
+    /// The context holds the migration
     AfterMigration,
 }
 
-/// What a hook function is told about the run
+/// Information about the run, passed to each hook
 pub struct HookContext<'a, DB> {
     apply: bool,
     migration: Option<&'a dyn Migration<DB>>,
@@ -98,20 +100,20 @@ impl<'a, DB> HookContext<'a, DB> {
         }
     }
 
-    /// `true` when migrations are applied and `false` when they are reverted
+    /// `true` when applying migrations, `false` when reverting them
     #[must_use]
     pub fn is_apply(&self) -> bool {
         self.apply
     }
 
-    /// The migration for [`HookType::BeforeMigration`] and
-    /// [`HookType::AfterMigration`], `None` otherwise
+    /// The current migration. Only set for [`HookType::BeforeMigration`] and
+    /// [`HookType::AfterMigration`], otherwise `None`
     #[must_use]
     pub fn migration(&self) -> Option<&'a dyn Migration<DB>> {
         self.migration
     }
 
-    /// The report for [`HookType::AfterRun`], `None` otherwise
+    /// The run report. Only set for [`HookType::AfterRun`], otherwise `None`
     #[must_use]
     pub fn report(&self) -> Option<&'a RunReport> {
         self.report

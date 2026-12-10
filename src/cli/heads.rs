@@ -10,7 +10,8 @@ use crate::migrator::{Migrator, SupportedDatabase};
 #[derive(Parser, Debug)]
 pub(super) struct Heads;
 
-/// Print the heads of every app, then fail when an app has more than one
+/// Print the last migration (head) of every app. Fails if an app has more
+/// than one
 pub(super) fn run<DB>(migrator: &Migrator<DB>) -> Result<(), Error>
 where
     DB: SupportedDatabase,

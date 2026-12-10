@@ -2,8 +2,8 @@
 
 use super::*;
 
-/// While the dialect's lock is held by one connection a run on a second
-/// connection waits on backends which lock, and never waits on the others.
+/// While one connection holds the dialect's lock, a run on a second connection
+/// waits on databases that lock, and never waits on the others.
 pub(crate) async fn lock<H>(harness: &H, test: &str)
 where
     H: Harness,
@@ -37,10 +37,10 @@ where
     harness.teardown(test);
 }
 
-/// Two runs racing on separate connections apply every migration exactly
-/// once. Backends which lock serialise the runs so both succeed; without a
-/// lock one run may fail on what the other already created, but atomic
-/// migrations keep the database consistent.
+/// Two runs racing on separate connections apply each migration once. Databases
+/// that lock run them one after the other, so both succeed. Without a lock, one
+/// run may fail on what the other already created, but atomic migrations keep
+/// the database consistent.
 pub(crate) async fn concurrent_runs<H>(harness: &H, test: &str)
 where
     H: Harness,
@@ -50,8 +50,8 @@ where
     let migrator = harness.migrator(test);
     let migrator = Arc::new(migrator);
     let mut second = harness.connect(test).await;
-    // both runs must find the migration table, otherwise they race on
-    // creating it; fetching creates it
+    // both runs need the migration table to exist, or they race to create it.
+    // Fetching creates it
     applied(&mut connection, &migrator).await;
     let a = {
         let migrator = Arc::clone(&migrator);
@@ -82,8 +82,8 @@ where
     harness.teardown(test);
 }
 
-/// A lock row left in the lock table makes a run fail until it is deleted, and
-/// a run deletes its own row when it is done.
+/// A lock row left in the lock table makes runs fail until it's deleted, and a
+/// run deletes its own row when it's done.
 pub(crate) async fn row_lock<H>(harness: &H, test: &str)
 where
     H: Harness,

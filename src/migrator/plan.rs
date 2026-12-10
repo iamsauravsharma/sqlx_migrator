@@ -1,4 +1,4 @@
-//! [`Plan`] describing which migrations a run applies or reverts
+//! [`Plan`]: which migrations a run applies or reverts
 
 #[derive(Debug, Default)]
 pub(super) struct RevertPlan {
@@ -11,10 +11,10 @@ pub(super) enum PlanType {
     Revert(RevertPlan),
 }
 
-/// Struct that determines the type of migration plan to execute.
+/// Says which migrations a run applies or reverts.
 ///
-/// A [`Plan`] can specify whether to apply or revert migrations, and may target
-/// all migrations, specific migrations, or a limited number of migrations.
+/// A [`Plan`] either applies or reverts. It can target all migrations, one app,
+/// one migration, or a set number of migrations.
 #[derive(Debug)]
 pub struct Plan {
     pub(super) kind: PlanType,
@@ -39,47 +39,43 @@ impl Plan {
         }
     }
 
-    /// Sets the plan as a "fake" plan.
+    /// Makes this a fake plan.
     ///
-    /// When the plan is marked as fake, the migration status is updated to
-    /// either "applied" or "reverted" without actually performing any
-    /// migration operations. This is useful for scenarios where you want to
-    /// simulate the effect of applying or reverting a migration, but
-    /// without making changes to the database.
+    /// A fake plan only updates the migration table, marking migrations as
+    /// applied or reverted. It doesn't run their operations. This is useful
+    /// when the database already has the changes, for example when they were
+    /// made by hand.
     ///
-    /// By default, the `fake` flag is set to `false`, and the migration
-    /// operations are executed as expected.
+    /// Default: `false`, so operations run as normal.
     #[must_use]
     pub fn fake(mut self, fake: bool) -> Self {
         self.fake = fake;
         self
     }
 
-    /// Runs the whole plan in one transaction, so it is applied or reverted
-    /// entirely or not at all.
+    /// Runs the whole plan in one transaction, so either every migration runs
+    /// or none do.
     ///
-    /// Every migration of the plan has to be atomic, a plan with one which is
-    /// not fails before anything runs. Databases which commit DDL statements
-    /// implicitly, such as MySQL, cannot undo those with the rollback. When the
-    /// lock strategy already holds the plan in one transaction this changes
-    /// nothing.
+    /// Every migration in the plan must be atomic. If one isn't, the plan fails
+    /// before anything runs. Some databases, such as MySQL, save schema changes
+    /// right away, so a rollback can't undo them. If the lock strategy already
+    /// runs the plan in one transaction, this does nothing.
     ///
-    /// By default, the `grouped` flag is set to `false` and every atomic
-    /// migration runs in a transaction of its own.
+    /// Default: `false`, so each atomic migration runs in its own transaction.
     #[must_use]
     pub fn grouped(mut self, grouped: bool) -> Self {
         self.grouped = grouped;
         self
     }
 
-    /// Creates a new plan to apply all migrations.
+    /// Plan that applies all migrations.
     #[must_use]
     pub fn apply_all() -> Self {
         Self::new(PlanType::Apply, None, None)
     }
 
-    /// Creates a new plan to apply a specific migration by name. If migration
-    /// name is not provided it will apply all migrations of the app
+    /// Plan that applies one migration of `app`, plus the migrations it needs
+    /// first. With no `name`, it applies every migration of the app
     #[must_use]
     pub fn apply_name(app: &str, name: Option<&str>) -> Self {
         Self::new(
@@ -89,20 +85,20 @@ impl Plan {
         )
     }
 
-    /// Creates a new plan to apply a limited number of migrations.
+    /// Plan that applies the next `count` migrations.
     #[must_use]
     pub fn apply_count(count: usize) -> Self {
         Self::new(PlanType::Apply, None, Some(count))
     }
 
-    /// Creates a new plan to revert all migrations.
+    /// Plan that reverts all migrations.
     #[must_use]
     pub fn revert_all() -> Self {
         Self::new(PlanType::Revert(RevertPlan::default()), None, None)
     }
 
-    /// Creates a new plan to revert a specific migration by name. If migration
-    /// name is not provided it will revert all migrations of the app
+    /// Plan that reverts one migration of `app`, plus the migrations that
+    /// depend on it. With no `name`, it reverts every migration of the app
     #[must_use]
     pub fn revert_name(app: &str, name: Option<&str>) -> Self {
         Self::new(
@@ -112,14 +108,14 @@ impl Plan {
         )
     }
 
-    /// Creates a new plan to revert a limited number of migrations.
+    /// Plan that reverts the last `count` migrations.
     #[must_use]
     pub fn revert_count(count: usize) -> Self {
         Self::new(PlanType::Revert(RevertPlan::default()), None, Some(count))
     }
 
-    /// Creates a new plan to revert the migrations applied by the last run,
-    /// which share the highest batch number
+    /// Plan that reverts the migrations applied by the last run (the ones
+    /// with the highest batch number)
     #[must_use]
     pub fn revert_last_batch() -> Self {
         let plan_type = PlanType::Revert(RevertPlan { last_batch: true });

@@ -4,7 +4,7 @@ use super::dialect::{Lock, Names, RowLock, Sql};
 use super::internal_migration::InternalMigrations;
 use super::{Dialect, Migrator};
 
-/// Internal migrations in order, see [`super::internal_migration`]
+/// The internal migrations, in order. See [`super::internal_migration`]
 fn internal_migration_steps(table_name: &str) -> Vec<(&'static str, String)> {
     vec![
         (
@@ -43,7 +43,7 @@ fn create_migrations_table(table_name: &str) -> String {
     )
 }
 
-/// Internal migrations for the given table names
+/// Internal migrations for these table names
 fn internal_migrations(table_name: &str, meta_table_name: &str) -> InternalMigrations {
     let create_meta_table = format!(
         "CREATE TABLE IF NOT EXISTS {meta_table_name} (name VARCHAR(384) PRIMARY KEY NOT NULL, \
@@ -59,13 +59,13 @@ fn internal_migrations(table_name: &str, meta_table_name: &str) -> InternalMigra
     )
 }
 
-/// Drop table query
+/// SQL that deletes a table if it exists
 #[must_use]
 fn drop_table_query(table_name: &str) -> String {
     format!("DROP TABLE IF EXISTS {table_name}")
 }
 
-/// Fetch rows query
+/// SQL that reads all applied migration rows
 #[must_use]
 fn fetch_rows_query(table_name: &str) -> String {
     format!(
@@ -73,7 +73,7 @@ fn fetch_rows_query(table_name: &str) -> String {
     )
 }
 
-/// Add migration query
+/// SQL that saves an applied migration
 #[must_use]
 fn add_migration_query(table_name: &str) -> String {
     format!(
@@ -82,7 +82,7 @@ fn add_migration_query(table_name: &str) -> String {
     )
 }
 
-/// Start migration query, records a migration which is running as failed
+/// SQL that saves a starting migration as failed, until it finishes
 #[must_use]
 fn start_migration_query(table_name: &str) -> String {
     format!(
@@ -91,7 +91,7 @@ fn start_migration_query(table_name: &str) -> String {
     )
 }
 
-/// Finish migration query, marks a running migration as successful
+/// SQL that marks a running migration as successful
 #[must_use]
 fn finish_migration_query(table_name: &str) -> String {
     format!(
@@ -100,19 +100,19 @@ fn finish_migration_query(table_name: &str) -> String {
     )
 }
 
-/// Delete migration query
+/// SQL that removes one applied migration
 #[must_use]
 fn delete_migration_query(table_name: &str) -> String {
     format!("DELETE FROM {table_name} WHERE app = ? AND name = ?")
 }
 
-/// Delete failed migrations query
+/// SQL that removes all failed migrations
 #[must_use]
 fn delete_failed_migrations_query(table_name: &str) -> String {
     format!("DELETE FROM {table_name} WHERE success = FALSE")
 }
 
-/// Row lock statements for the given lock table name
+/// Row lock SQL for this lock table
 fn row_lock(lock_table: &str) -> RowLock {
     RowLock {
         create_table: format!(
@@ -124,10 +124,10 @@ fn row_lock(lock_table: &str) -> RowLock {
     }
 }
 
-/// Built in SQL, see [`Dialect::mysql`]
+/// The default SQL. See [`Dialect::mysql`]
 fn sql(names: &Names) -> Sql {
-    // lock names are server wide and at most 64 characters, so the database
-    // name is included and the whole key is hashed
+    // lock names are shared by the whole server and can be at most 64
+    // characters, so add the database name and hash the whole key
     let lock = Lock::new(
         "SELECT GET_LOCK(CRC32(CONCAT(COALESCE(DATABASE(), ''), '/', ?)), -1)",
         "SELECT RELEASE_LOCK(CRC32(CONCAT(COALESCE(DATABASE(), ''), '/', ?)))",
@@ -153,13 +153,13 @@ fn sql(names: &Names) -> Sql {
     }
 }
 
-/// Built in dialect, see [`Dialect::mysql`]
+/// The default dialect. See [`Dialect::mysql`]
 pub(crate) fn dialect(names: Names) -> Dialect<MySql> {
     Dialect::new(names, sql)
 }
 
 impl Default for Migrator<MySql> {
-    /// Creates a migrator with the built in dialect, see [`Dialect::mysql`]
+    /// Creates a migrator with the default dialect. See [`Dialect::mysql`]
     fn default() -> Self {
         Self::new(Dialect::mysql())
     }

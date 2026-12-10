@@ -1,11 +1,10 @@
-//! Integration tests against every supported database backend.
+//! Tests against every supported database.
 //!
-//! The scenarios live in `common` and run unchanged against each backend
-//! through a small `Harness` implementation per backend. `SQLite` tests
-//! always run. Postgres and MySQL tests are marked
-//! `#[ignore]` and run with `cargo test --test backend -- --include-ignored`
-//! once `POSTGRES_DATABASE_URL` and `MYSQL_DATABASE_URL` point at databases,
-//! which is what CI does.
+//! The scenarios live in `common`, and each database runs them through its own
+//! small `Harness`. `SQLite` tests always run. Postgres and MySQL tests are
+//! marked `#[ignore]`. CI runs them with `cargo test --test backend --
+//! --include-ignored` once `POSTGRES_DATABASE_URL` and `MYSQL_DATABASE_URL`
+//! point at databases.
 #![cfg(test)]
 
 mod common;

@@ -1,7 +1,7 @@
-//! Integration tests for the public macros and the string based operations.
+//! Tests for the public macros and the string operations.
 //!
-//! These live outside the crate so that `$crate` paths and macro hygiene are
-//! exercised the same way a downstream crate would use them.
+//! They live outside the crate so `$crate` paths and macro hygiene are tested
+//! the way another crate would use them.
 #![cfg(all(test, feature = "sqlite"))]
 
 #[cfg(test)]
@@ -26,7 +26,7 @@ mod tests {
         )],
     );
 
-    // hand written implementation for the methods the macro does not cover
+    // written by hand for the methods the macro doesn't cover
     struct Manual;
     impl Migration<Sqlite> for Manual {
         fn app(&self) -> &'static str {
@@ -99,8 +99,7 @@ mod tests {
         ],
     );
 
-    // Concrete migrations standing in for the virtual ones referenced by
-    // `Manual`
+    // Real migrations standing in for the virtual ones that `Manual` refers to
     struct OldManual;
     sqlite_migration!(OldManual, "main", "old_manual", vec_box![], vec_box![]);
     struct Later;
@@ -206,8 +205,9 @@ mod tests {
             .unwrap();
         assert_eq!(count(&mut connection, "strings").await, 2);
 
-        // the irreversible string operations are reverted first and fail, the
-        // atomic migration rolls back so the table and its rows remain
+        // the irreversible string operations are reverted first and fail. The
+        // migration is atomic, so it rolls back and the table and its rows
+        // remain
         assert!(matches!(
             migrator.run(&mut connection, &Plan::revert_all()).await,
             Err(Error::IrreversibleOperation)
@@ -255,9 +255,8 @@ mod tests {
     async fn manual_migration_with_replaces_and_run_before_applies() {
         let mut connection = connection().await;
         let mut migrator = Migrator::<Sqlite>::default();
-        // Manual replaces a virtual migration and runs before another virtual
-        // one; register the concrete stand-ins so the plan can be
-        // generated
+        // Manual replaces one virtual migration and runs before another. Add
+        // the real stand-ins so the plan can be built
         migrator
             .add_migrations(vec_box![Manual, OldManual, Later])
             .unwrap();

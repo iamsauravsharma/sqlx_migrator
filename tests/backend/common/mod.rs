@@ -1,5 +1,5 @@
-//! Backend agnostic scenarios and the `Harness` each backend implements to
-//! run them.
+//! Scenarios shared by every database, and the `Harness` each database
+//! implements to run them.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,17 +20,17 @@ pub(crate) use self::basic::*;
 pub(crate) use self::ledger::*;
 pub(crate) use self::locking::*;
 
-/// Returns the connection url from `variable`. Tests needing one are marked
+/// Returns the connection URL from `variable`. Tests that need one are marked
 /// `#[ignore]` and only run with `--include-ignored`, so a missing variable is
-/// a configuration error rather than a reason to skip silently.
+/// a setup error, not a reason to skip quietly.
 pub(crate) fn database_url(variable: &str) -> String {
     let url = std::env::var(variable).unwrap_or_default();
     assert!(!url.is_empty(), "{variable} must be set to run this test");
     url
 }
 
-/// Migration defined by plain SQL strings so each test can use its own table
-/// names and stay isolated from tests running in parallel.
+/// A migration made of plain SQL strings, so each test can use its own table
+/// names and not clash with tests running in parallel.
 pub(crate) struct SqlMigration {
     app: String,
     name: String,
@@ -98,7 +98,8 @@ where
     }
 }
 
-/// Two migration chain creating `{test}_first` and `{test}_second` tables.
+/// A chain of two migrations creating the `{test}_first` and `{test}_second`
+/// tables.
 pub(crate) fn chain<DB>(test: &str) -> Vec<Box<dyn Migration<DB>>>
 where
     DB: Database,
@@ -120,7 +121,7 @@ where
     ]
 }
 
-/// Tables a test may leave behind, to be dropped by `Harness::setup`.
+/// Tables a test may leave behind, dropped by `Harness::setup`.
 pub(crate) fn tables(test: &str) -> [String; 6] {
     [
         format!("{test}_first"),
@@ -132,7 +133,7 @@ pub(crate) fn tables(test: &str) -> [String; 6] {
     ]
 }
 
-/// Old migrator stub reporting a fixed list of applied migrations
+/// An old migrator stub that reports a fixed list of applied migrations
 pub(crate) struct OldMigratorStub(pub(crate) Vec<(String, String)>);
 
 #[async_trait::async_trait]
@@ -162,37 +163,37 @@ pub(crate) fn sqlite_path(test: &str) -> std::path::PathBuf {
     ))
 }
 
-/// What a backend has to provide for the shared scenarios to run against it.
+/// What a database must provide to run the shared scenarios.
 #[async_trait::async_trait]
 pub(crate) trait Harness: Send + Sync + 'static {
     type Db: SupportedDatabase;
 
-    /// Connects and removes everything a previous run of `test` left behind.
+    /// Connects and removes anything a previous run of `test` left behind.
     async fn setup(&self, test: &str) -> <Self::Db as Database>::Connection;
 
     /// Opens another connection to the same database.
     async fn connect(&self, test: &str) -> <Self::Db as Database>::Connection;
 
-    /// Removes files or other state once a scenario is done.
+    /// Cleans up files or other state after a scenario.
     fn teardown(&self, _test: &str) {}
 
-    /// Migrator whose migration table is unique to `test`.
+    /// A migrator whose migration table is unique to `test`.
     fn migrator(&self, test: &str) -> Migrator<Self::Db>;
 
-    /// Migrator like `migrator` which locks with a row in a lock table.
+    /// Like `migrator`, but locks with a row in a lock table.
     fn row_lock_migrator(&self, test: &str) -> Migrator<Self::Db>;
 
-    /// Migration table name `migrator` is expected to use.
+    /// The migration table name `migrator` should use.
     fn table_name(&self, test: &str) -> String {
         format!("_{test}_sqlx_migrator_migrations")
     }
 
-    /// Statement which creates the migration table with only the columns of
+    /// A statement that creates the migration table with only the columns of
     /// the first internal migration.
     fn legacy_table_sql(&self, table: &str) -> String;
 
-    /// Statements which take and release the advisory lock, binding the
-    /// migration table name, `None` when the backend does not lock.
+    /// Statements that take and release the advisory lock, binding the
+    /// migration table name. `None` when the database doesn't lock.
     fn lock_statements(&self) -> Option<(&'static str, &'static str)>;
 
     /// Whether DDL is rolled back with the transaction.
@@ -208,7 +209,7 @@ pub(crate) async fn table_exists<DB: SupportedDatabase>(
         .is_ok()
 }
 
-/// Inserts a migration table row directly, bypassing the migrator
+/// Inserts a migration table row directly, without the migrator
 async fn insert_row<DB: SupportedDatabase>(
     connection: &mut DB::Connection,
     table: &str,
@@ -238,10 +239,10 @@ where
         .collect()
 }
 
-/// Declares one test per scenario, running it against `$harness` and
-/// prefixing test names (and so table names) with `$prefix`.
-/// With `ignore = "reason"` the tests are marked `#[ignore]` and only run
-/// with `--include-ignored`, for backends which need an external database.
+/// Declares one test per scenario, run against `$harness`, with test names (and
+/// so table names) prefixed by `$prefix`. With `ignore = "reason"`, the tests
+/// are marked `#[ignore]` and only run with `--include-ignored`, for databases
+/// that need an outside server.
 macro_rules! backend_tests {
     ($harness:expr, $prefix:literal) => {
         crate::common::backend_tests!(@tests $harness, $prefix, );

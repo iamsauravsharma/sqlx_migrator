@@ -2,7 +2,7 @@ use super::*;
 
 // ── Plan order ───────────────────────────────────────────────────────────────
 
-/// Migration of the `main` app with parents and run before migrations given by
+/// A `main` app migration whose parents and run before migrations are given by
 /// name.
 struct Node {
     name: String,
@@ -71,7 +71,7 @@ impl Migration<Sqlite> for Node {
 }
 
 /// A long chain added from the last migration to the first is planned quickly,
-/// plans which look for the related migrations included.
+/// also for plans that only pick related migrations.
 #[test]
 fn long_chain_is_planned_quickly() {
     let size = 3000;
@@ -113,8 +113,9 @@ fn long_chain_is_planned_quickly() {
     assert!(started.elapsed() < std::time::Duration::from_secs(2));
 }
 
-/// Plan of the migrations `nodes` for `plan`, as names or the error message,
-/// when the migrations with the indexes in `applied` are applied.
+/// Plans the migrations `nodes` with `plan`, with the migrations at the indexes
+/// in `applied` marked as applied. Returns the migration names or the error
+/// message.
 fn plan_of(
     nodes: Vec<Node>,
     plan: Option<&Plan>,
@@ -138,9 +139,9 @@ fn plan_of(
         .map_err(|error| error.to_string())
 }
 
-/// Of the migrations which are free the first one of the list is added first,
-/// so one which was waiting for a later migration comes in as soon as that is
-/// added.
+/// When several migrations are ready, the one earliest in the list goes first.
+/// A migration that was waiting for a later one is added as soon as that one
+/// is.
 #[test]
 fn first_free_migration_of_the_list_is_added_first() {
     // m0 waits for m2
@@ -161,11 +162,12 @@ fn first_free_migration_of_the_list_is_added_first() {
     assert_eq!(plan_of(nodes, None, &[]).unwrap(), ["m2", "m0", "m1", "m3"]);
 }
 
-/// A migration which has to come before another one is added first, and a
-/// missing order is a deadlock.
+/// A migration that must come before another is added first. If no order works,
+/// the plan deadlocks.
 #[test]
 fn run_before_and_parents_set_the_order_and_cycles_deadlock() {
-    // m0 is in the list first but has to come after m1 through m1's run before
+    // m0 is first in the list, but m1's run before means m0 has to come after
+    // m1
     let nodes = vec![Node::new(0, &[], &[]), Node::new(1, &[], &[0])];
     assert_eq!(plan_of(nodes, None, &[]).unwrap(), ["m1", "m0"]);
     let nodes = vec![
@@ -179,8 +181,8 @@ fn run_before_and_parents_set_the_order_and_cycles_deadlock() {
     );
 }
 
-/// An applied migration is fine when the parent it needs is not applied itself
-/// but replaced by an applied migration.
+/// An applied migration is fine when its parent isn't applied but was replaced
+/// by an applied migration.
 #[test]
 fn applied_child_of_a_parent_replaced_by_an_applied_migration_is_fine() {
     // m2 replaces m0 and m1 has m0 as parent
@@ -201,8 +203,8 @@ fn applied_child_of_a_parent_replaced_by_an_applied_migration_is_fine() {
     );
 }
 
-/// Applying one migration brings along the migrations which have to come before
-/// a migration it replaces, and leaves out the unrelated ones.
+/// Applying one migration also applies the migrations that must come before a
+/// migration it replaces. Unrelated migrations are left out.
 #[test]
 fn apply_name_takes_over_the_run_before_of_replaced_migrations() {
     // m0 is unrelated, m1 has to come before m2 which m3 replaces
@@ -218,7 +220,7 @@ fn apply_name_takes_over_the_run_before_of_replaced_migrations() {
     );
 }
 
-/// Reverting one migration also reverts the migration replacing one it has to
+/// Reverting a migration also reverts any migration that replaces one it must
 /// come before.
 #[test]
 fn revert_name_reaches_the_replacer_of_a_run_before_target() {
@@ -240,8 +242,8 @@ fn revert_name_reaches_the_replacer_of_a_run_before_target() {
     );
 }
 
-/// A migration which is replaced has nothing to apply, a replace cycle is an
-/// error whatever its length.
+/// A replaced migration has nothing to apply. A replace cycle of any length is
+/// an error.
 #[test]
 fn replaced_migration_has_nothing_to_apply_and_replace_cycles_are_errors() {
     let nodes = vec![
@@ -293,7 +295,7 @@ fn heads_are_migrations_nothing_comes_after() {
         Node::new(0, &[], &[]),
     ];
     assert_eq!(heads_of(nodes), ["m2"]);
-    // two branches have two heads, a merge joins them
+    // two branches make two heads, and a merge joins them
     let branches = || {
         vec![
             Node::new(0, &[], &[]),
@@ -310,8 +312,8 @@ fn heads_are_migrations_nothing_comes_after() {
     assert_eq!(heads_of(nodes), ["m1"]);
 }
 
-/// A replaced migration is never a head, and its replacer comes after what the
-/// replaced migration and its children come after.
+/// A replaced migration is never a head. Its replacer comes after everything
+/// the replaced migration and its children come after.
 #[test]
 fn heads_follow_replaced_migrations() {
     // m1 replaces m0
@@ -336,7 +338,7 @@ fn heads_follow_replaced_migrations() {
     assert_eq!(heads_of(nodes), ["m2"]);
 }
 
-/// More than one head in an app fails, other apps do not matter.
+/// An app with more than one head fails. Other apps don't affect this.
 #[test]
 fn multiple_heads_in_an_app_fail() {
     struct Other;
@@ -385,7 +387,7 @@ async fn run_and_check_pending_fail_with_multiple_heads() {
         Err(Error::MultipleHeads { .. })
     ));
     assert!(!sqlite_table_exists(&mut conn, "first").await);
-    // planning alone does not check, so branches can be previewed
+    // planning alone doesn't check heads, so branches can still be previewed
     assert!(
         migrator
             .generate_migration_plan(Some(&Plan::apply_all()), &[])

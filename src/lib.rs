@@ -1,10 +1,10 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 
-//! Library to create sqlx migration using rust code instead of sql.
+//! Write sqlx migrations in Rust instead of SQL.
 //!
-//! The guide below walks through [`Operation`], [`Migration`] and
-//! [`Migrator`]. See the [`hook`], [`cli`] and [`sync`] modules for hooks, the
-//! command line and moving from another migration tool.
+//! The guide below covers [`Operation`], [`Migration`] and [`Migrator`]. For
+//! hooks, the command line and moving from another migration tool, see the
+//! [`hook`], [`cli`] and [`sync`] modules.
 #![doc = include_str!("../docs/guide.md")]
 
 #[cfg(feature = "cli")]

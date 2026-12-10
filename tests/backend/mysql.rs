@@ -1,5 +1,5 @@
-//! MySQL harness: prefix per test (schemas are databases which must exist),
-//! named lock, no transactional DDL.
+//! MySQL harness: a prefix per test (schemas are databases, which must already
+//! exist), a named lock, and no transactional DDL.
 
 use sqlx::{Connection as _, MySql, MySqlConnection};
 use sqlx_migrator::migrator::LockStrategy;

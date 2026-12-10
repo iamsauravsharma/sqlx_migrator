@@ -7,8 +7,8 @@ fn failing_chain() -> Migrator<Sqlite> {
     ])
 }
 
-/// Without a group the migrations before the failing one stay applied, with a
-/// group nothing is.
+/// Without a group, migrations before the failing one stay applied. With a
+/// group, none of them do.
 #[tokio::test]
 async fn grouped_plan_is_applied_entirely_or_not_at_all() {
     let migrator = failing_chain();
@@ -28,8 +28,8 @@ async fn grouped_plan_is_applied_entirely_or_not_at_all() {
     assert!(rows.is_empty());
 }
 
-/// A grouped plan which succeeds commits every migration as one batch, and a
-/// grouped revert which fails reverts nothing.
+/// A grouped plan that succeeds commits every migration in one batch. A grouped
+/// revert that fails reverts nothing.
 #[tokio::test]
 async fn grouped_plan_commits_one_batch_and_reverts_together() {
     let migrator = migrator_of(vec![
@@ -50,7 +50,7 @@ async fn grouped_plan_commits_one_batch_and_reverts_together() {
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[0].batch(), rows[1].batch());
 
-    // the first revert works, the second fails and takes the first back with it
+    // the first revert works and the second fails, which undoes the first too
     let plan = Plan::revert_all().grouped(true);
     assert!(migrator.run(&mut conn, &plan).await.is_err());
     assert!(sqlite_table_exists(&mut conn, "first").await);
@@ -62,8 +62,8 @@ async fn grouped_plan_commits_one_batch_and_reverts_together() {
     assert_eq!(rows.len(), 2);
 }
 
-/// A plan with a migration which is not atomic cannot be grouped, unless it is
-/// fake since nothing runs then.
+/// A plan with a non atomic migration can't be grouped, unless it's fake, since
+/// then nothing runs.
 #[tokio::test]
 async fn grouped_plan_needs_atomic_migrations() {
     let migrator = migrator_of(vec![
@@ -89,8 +89,8 @@ async fn grouped_plan_needs_atomic_migrations() {
     assert!(!sqlite_table_exists(&mut conn, "first").await);
 }
 
-/// Hooks of a grouped run work inside the transaction of the group, so a
-/// failing last hook takes the whole plan back.
+/// Hooks of a grouped run work inside the group's transaction, so a failing
+/// last hook undoes the whole plan.
 #[tokio::test]
 async fn grouped_plan_runs_hooks_inside_the_transaction() {
     let mut migrator = migrator_of(vec![SqlMigration::new(

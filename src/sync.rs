@@ -1,5 +1,4 @@
-//! Module which is used to sync a external migration schema to `sqlx_migrator`
-//! sqlx migration
+//! Move from another migration tool to `sqlx_migrator`
 #![doc = include_str!("../docs/sync.md")]
 
 use sqlx::Database;
@@ -7,23 +6,22 @@ use sqlx::Database;
 use crate::migrator::SupportedDatabase;
 use crate::{Error, Migration, Migrator};
 
-/// Trait which is implemented for syncing a migration from old migrator to
-/// new migrator with [`Migrator::sync`]
+/// The old migration tool you are moving from. Pass it to [`Migrator::sync`]
 #[async_trait::async_trait]
 pub trait OldMigrator<DB>: Send + Sync
 where
     DB: Database,
 {
-    /// Returns a list of applied migrations from the old migrator
+    /// Return the migrations the old tool has already applied
     async fn applied_migrations(
         &self,
         connection: &mut <DB as Database>::Connection,
     ) -> Result<Vec<Box<dyn Migration<DB>>>, Error>;
 }
 
-/// A [`Migrator`] can act as the old migrator, which covers renaming the
-/// migration table or moving it to another schema: build a migrator with the
-/// old configuration and sync from it.
+/// A [`Migrator`] can be the old tool too. To rename the migration table or
+/// move it to another schema, build a migrator with the old settings and sync
+/// from it.
 #[async_trait::async_trait]
 impl<DB> OldMigrator<DB> for Migrator<DB>
 where

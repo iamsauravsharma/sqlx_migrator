@@ -1,4 +1,4 @@
-//! Example crate for mysql
+//! Example for MySQL
 use sqlx::MySql;
 use sqlx_migrator::cli::MigrationCommand;
 use sqlx_migrator::migrator::Migrator;
@@ -11,14 +11,13 @@ async fn main() {
     let pool = sqlx::Pool::<MySql>::connect(&uri).await.unwrap();
     let mut migrator = Migrator::default();
     migrator.add_migrations(migrations::migrations()).unwrap();
-    // There are two way to run migration. Either you can create cli as shown
-    // below
+    // There are two ways to run migrations. You can add a command line, as
+    // shown below
     let mut conn = pool.acquire().await.unwrap();
     MigrationCommand::parse_and_run(&mut *conn, &migrator)
         .await
         .unwrap();
-    // Or you can directly use migrator run function instead of creating
-    // cli
+    // Or you can call the migrator's run function directly
     // migrator
     //     .run(&mut *conn, &sqlx_migrator::migrator::Plan::apply_all())
     //     .await

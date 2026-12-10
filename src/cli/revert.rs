@@ -14,38 +14,37 @@ use crate::migrator::{Migrator, Plan, SupportedDatabase};
     reason = "each bool is an independent cli flag"
 )]
 pub(super) struct Revert {
-    /// Revert all migration. Conflicts with app args
+    /// Undo every migration. Can't be used with --app
     #[arg(long, conflicts_with = "app")]
     all: bool,
-    /// Revert migration till app migrations is reverted. If it is present
-    /// alongside migration options then only till migration is reverted
+    /// Undo migrations until this app is fully undone. With --migration, stop
+    /// at that migration instead
     #[arg(long)]
     app: Option<String>,
-    /// Number of migration to revert. Conflicts with all and app args
+    /// Undo only this many migrations. Can't be used with --all or --app
     #[arg(long, conflicts_with_all = ["all", "app"])]
     count: Option<usize>,
-    /// Revert the migrations applied by the last run, which share a batch.
-    /// Conflicts with all, app and count args
+    /// Undo the migrations applied by the last run (the last batch). Can't be
+    /// used with --all, --app or --count
     #[arg(long, conflicts_with_all = ["all", "app", "count"])]
     last_batch: bool,
-    /// Make migration reverted without running revert operation
+    /// Mark migrations as reverted without running them
     #[arg(long)]
     fake: bool,
-    /// Run the whole plan in one transaction, so it is reverted entirely or not
-    /// at all. Every migration has to be atomic
+    /// Run everything in one transaction, so either all migrations are undone
+    /// or none are. Every migration must be atomic
     #[arg(long, conflicts_with_all = ["plan"])]
     grouped: bool,
-    /// Force run revert operation without asking question
+    /// Don't ask for confirmation
     #[arg(long)]
     force: bool,
-    /// Output format of the plan. Requires plan option to be present
+    /// Output format of the plan. Needs --plan
     #[arg(long, value_enum, default_value_t, requires = "plan")]
     format: OutputFormat,
-    /// Revert migration till provided migration. Requires app options to be
-    /// present
+    /// Undo migrations up to and including this migration. Needs --app
     #[arg(long, requires = "app")]
     migration: Option<String>,
-    /// Show plan
+    /// Show which migrations would be undone, without undoing them
     #[arg(long, conflicts_with_all = ["fake", "force"])]
     plan: bool,
 }
@@ -76,8 +75,8 @@ impl Revert {
         .fake(self.fake)
         .grouped(self.grouped);
         let applied_rows = migrator.fetch_applied_migration_from_db(connection).await?;
-        // reverting the last migration when nothing is applied is not an
-        // error, unlike an explicit count which is larger than what is applied
+        // undoing the last migration when nothing is applied is fine, but a
+        // --count larger than what is applied is an error
         let nothing_applied = revert_last
             && migrator
                 .generate_migration_plan(Some(&Plan::revert_all()), &applied_rows)?
