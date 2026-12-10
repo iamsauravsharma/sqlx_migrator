@@ -1,9 +1,10 @@
-<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Module for creating and running cli with help of migrator"><title>sqlx_migrator::cli - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-1f5a765c.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="sqlx_migrator" data-themes="" data-resource-suffix="" data-rustdoc-version="1.102.0-nightly (f5cedb83a 2026-11-07)" data-channel="nightly" data-search-js="search-835b9732.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="../sidebar-items.js"></script><script defer src="../../static.files/main-b2682d9c.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc mod"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">Module cli</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../../sqlx_migrator/index.html">sqlx_<wbr>migrator</a><span class="version">0.21.0</span></h2></div><div class="sidebar-elems"><section id="rustdoc-toc"><h2 class="location"><a href="#">Module cli</a></h2><h3><a href="#">Sections</a></h3><ul class="block top-toc"><li><a href="#subcommands" title="Subcommands">Subcommands</a></li></ul><h3><a href="#structs">Module Items</a></h3><ul class="block"><li><a href="#structs" title="Structs">Structs</a></li></ul></section><div id="rustdoc-modnav"><h2 class="in-crate"><a href="../index.html">In crate sqlx_<wbr>migrator</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="../index.html">sqlx_migrator</a></div><h1>Module <span>cli</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../../src/sqlx_migrator/cli/mod.rs.html#1-137">Source</a> </span></div><span class="item-info"><div class="stab portability">Available on <strong>crate feature <code>cli</code></strong> only.</div></span><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Module for creating and running cli with help of migrator</p>
-<p>CLI Command can directly used or extended</p>
-<p>For direct usage you can run <code>parse_and_run</code> function for <code>MigrationCommand</code></p>
-<p>OR</p>
-<p>If you want to extend your own clap based cli then you can add migrator to
-sub command enum and then run migrator</p>
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="rustdoc"><meta name="description" content="Command line for running migrations"><title>sqlx_migrator::cli - Rust</title><script>if(window.location.protocol!=="file:")document.head.insertAdjacentHTML("beforeend","SourceSerif4-Regular-6b053e98.ttf.woff2,FiraSans-Italic-81dc35de.woff2,FiraSans-Regular-0fe48ade.woff2,FiraSans-MediumItalic-ccf7e434.woff2,FiraSans-Medium-e1aa3f0a.woff2,SourceCodePro-Regular-8badfe75.ttf.woff2,SourceCodePro-Semibold-aa29a496.ttf.woff2".split(",").map(f=>`<link rel="preload" as="font" type="font/woff2"href="../../static.files/${f}">`).join(""))</script><link rel="stylesheet" href="../../static.files/normalize-9960930a.css"><link rel="stylesheet" href="../../static.files/rustdoc-1e18a8e7.css"><meta name="rustdoc-vars" data-root-path="../../" data-static-root-path="../../static.files/" data-current-crate="sqlx_migrator" data-themes="" data-resource-suffix="" data-rustdoc-version="1.102.0-nightly (4d56d8a17 2026-12-09)" data-channel="nightly" data-search-js="search-085293d4.js" data-stringdex-js="stringdex-b5109af9.js" data-settings-js="settings-9b351432.js" ><script src="../../static.files/storage-41dd4d93.js"></script><script defer src="../sidebar-items.js"></script><script defer src="../../static.files/main-419f3a3f.js"></script><noscript><link rel="stylesheet" href="../../static.files/noscript-101b5a15.css"></noscript><link rel="alternate icon" type="image/png" href="../../static.files/favicon-32x32-eab170b8.png"><link rel="icon" type="image/svg+xml" href="../../static.files/favicon-044be391.svg"></head><body class="rustdoc mod"><a class="skip-main-content" href="#main-content">Skip to main content</a><!--[if lte IE 11]><div class="warning">This old browser is unsupported and will most likely display funky things.</div><![endif]--><rustdoc-topbar><h2><a href="#">Module cli</a></h2></rustdoc-topbar><nav class="sidebar"><div class="sidebar-crate"><h2><a href="../../sqlx_migrator/index.html">sqlx_<wbr>migrator</a><span class="version">0.21.0</span></h2></div><div class="sidebar-elems"><section id="rustdoc-toc"><h2 class="location"><a href="#">Module cli</a></h2><h3><a href="#">Sections</a></h3><ul class="block top-toc"><li><a href="#subcommands" title="Subcommands">Subcommands</a><ul><li><a href="#common-options" title="Common options">Common options</a></li></ul></li></ul><h3><a href="#structs">Module Items</a></h3><ul class="block"><li><a href="#structs" title="Structs">Structs</a></li></ul></section><div id="rustdoc-modnav"><h2 class="in-crate"><a href="../index.html">In crate sqlx_<wbr>migrator</a></h2></div></div></nav><div class="sidebar-resizer" title="Drag to resize sidebar"></div><main><div class="width-limiter"><section id="main-content" class="content" tabindex="-1"><div class="main-heading"><div class="rustdoc-breadcrumbs"><a href="../index.html">sqlx_migrator</a></div><h1>Module <span>cli</span>&nbsp;<button id="copy-path" title="Copy item path to clipboard">Copy item path</button></h1><rustdoc-toolbar></rustdoc-toolbar><span class="sub-heading"><a class="src" href="../../src/sqlx_migrator/cli/mod.rs.html#1-132">Source</a> </span></div><span class="item-info"><div class="stab portability">Available on <strong>crate feature <code>cli</code></strong> only.</div></span><details class="toggle top-doc" open><summary class="hideme"><span>Expand description</span></summary><div class="docblock"><p>Command line for running migrations</p>
+<p>You can use it in two ways:</p>
+<ul>
+<li>On its own: call <code>MigrationCommand::parse_and_run</code>.</li>
+<li>Inside your own clap app: add <code>MigrationCommand</code> to your subcommand enum,
+then call <code>run</code> on it.</li>
+</ul>
 
 <div class="example-wrap"><pre class="rust rust-example-rendered"><code><span class="attr">#[derive(clap::Parser)]
 </span><span class="kw">struct </span>Cli {
@@ -16,19 +17,42 @@ sub command enum and then run migrator</p>
     <span class="attr">#[command()]
     </span>Migrator(sqlx_migrator::cli::MigrationCommand),
 }</code></pre></div><h2 id="subcommands"><a class="doc-anchor" href="#subcommands">§</a>Subcommands</h2>
+<p>Add a command line to your app with one call:</p>
+
 <div class="example-wrap ignore"><a href="#" class="tooltip" title="This example is not tested">ⓘ</a><pre class="rust rust-example-rendered"><code><span class="kw">use </span>sqlx_migrator::cli::MigrationCommand;
 
-MigrationCommand::parse_and_run(<span class="kw-2">&amp;mut *</span>conn, <span class="kw-2">&amp;</span>migrator).<span class="kw">await</span><span class="question-mark">?</span>;</code></pre></div><div class="table"><table><thead><tr><th>Subcommand</th><th>Purpose</th></tr></thead><tbody>
-<tr><td><code>apply</code></td><td>Apply pending migrations. <code>--plan</code>, <code>--check</code>, <code>--fake</code>, <code>--grouped</code>, <code>--app</code>, <code>--migration</code>, <code>--count</code>.</td></tr>
-<tr><td><code>revert</code></td><td>Revert the last migration, or <code>--all</code>, <code>--count</code>, <code>--last-batch</code>, <code>--grouped</code>, <code>--app</code>, <code>--migration</code>.</td></tr>
-<tr><td><code>redo</code></td><td>Revert the last migration and apply it again.</td></tr>
-<tr><td><code>heads</code></td><td>Show the head of every app, and fail when an app has more than one.</td></tr>
-<tr><td><code>list</code></td><td>Show migrations with status, batch and time.</td></tr>
-<tr><td><code>repair</code></td><td>Remove failed rows after fixing the database.</td></tr>
-<tr><td><code>prune</code></td><td>Remove rows of migrations no longer in the code.</td></tr>
-<tr><td><code>drop</code></td><td>Drop the migration table once everything is reverted.</td></tr>
+MigrationCommand::parse_and_run(<span class="kw-2">&amp;mut *</span>conn, <span class="kw-2">&amp;</span>migrator).<span class="kw">await</span><span class="question-mark">?</span>;</code></pre></div><div class="table"><table><thead><tr><th>Subcommand</th><th>What it does</th></tr></thead><tbody>
+<tr><td><code>apply</code></td><td>Applies migrations that haven’t run yet.</td></tr>
+<tr><td><code>revert</code></td><td>Undoes the last migration.</td></tr>
+<tr><td><code>redo</code></td><td>Undoes the last migration, then applies it again.</td></tr>
+<tr><td><code>heads</code></td><td>Shows the last migration of each app. Fails if an app has more than one.</td></tr>
+<tr><td><code>list</code></td><td>Shows every migration with its status, batch and applied time.</td></tr>
+<tr><td><code>repair</code></td><td>Removes failed rows. Run it after you fix the database.</td></tr>
+<tr><td><code>prune</code></td><td>Removes rows for migrations that are no longer in your code.</td></tr>
+<tr><td><code>drop</code></td><td>Deletes the migration table. Everything must be reverted first.</td></tr>
 </tbody></table>
-</div>
-<p><code>list</code>, <code>apply --plan</code> and <code>revert --plan</code> accept <code>--format json</code> with the <code>json</code> feature.
-Prompts need a terminal, so pass <code>--force</code> in scripts.</p>
-</div></details><h2 id="structs" class="section-header">Structs<a href="#structs" class="anchor">§</a></h2><dl class="item-table"><dt><a class="struct" href="struct.MigrationCommand.html" title="struct sqlx_migrator::cli::MigrationCommand">Migration<wbr>Command</a></dt><dd>Migration command for performing rust based sqlx migrations</dd></dl></section></div></main></body></html>
+</div><h3 id="common-options"><a class="doc-anchor" href="#common-options">§</a>Common options</h3>
+<p>Both <code>apply</code> and <code>revert</code> take:</p>
+<ul>
+<li><code>--app</code>: stop once this app is done.</li>
+<li><code>--migration</code>: stop at this migration. Use it together with <code>--app</code>.</li>
+<li><code>--count</code>: run only this many migrations.</li>
+<li><code>--plan</code>: show what would run, without running it.</li>
+<li><code>--fake</code>: update the migration table without running the migrations.</li>
+<li><code>--grouped</code>: run everything in one transaction, so it all works or nothing
+changes.</li>
+</ul>
+<p><code>apply</code> also has:</p>
+<ul>
+<li><code>--check</code>: fail if any migration still needs to run.</li>
+</ul>
+<p><code>revert</code> also has:</p>
+<ul>
+<li><code>--all</code>: undo every migration.</li>
+<li><code>--last-batch</code>: undo the migrations from the last run.</li>
+</ul>
+<p>With the <code>json</code> feature, <code>list</code>, <code>apply --plan</code> and <code>revert --plan</code> can print
+JSON with <code>--format json</code>.</p>
+<p>Some commands ask for confirmation, which needs a terminal. In scripts, pass
+<code>--force</code> to skip the question.</p>
+</div></details><h2 id="structs" class="section-header">Structs<a href="#structs" class="anchor">§</a></h2><dl class="item-table"><dt><a class="struct" href="struct.MigrationCommand.html" title="struct sqlx_migrator::cli::MigrationCommand">Migration<wbr>Command</a></dt><dd>Command line for applying, reverting and checking migrations</dd></dl></section></div></main></body></html>
