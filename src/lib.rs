@@ -15,7 +15,7 @@ pub use crate::error::Error;
 #[doc(inline)]
 pub use crate::migration::Migration;
 #[doc(inline)]
-pub use crate::migrator::{Dialect, Migrator, Plan};
+pub use crate::migrator::{Dialect, LockStrategy, Migrator, Plan};
 #[doc(inline)]
 pub use crate::operation::Operation;
 

@@ -30,21 +30,27 @@ until you:
 ## Locking
 
 A lock stops two processes from running migrations at the same time. Pick one
-with `Dialect::set_lock_strategy`:
+with `Dialect::set_lock_strategy`.
 
-| `LockStrategy` | What it does |
-| --- | --- |
-| `Advisory` | Locks the connection. Default on Postgres and MySQL. |
-| `None` | No lock. Default on SQLite. |
-| `Row` | Adds a row to `_sqlx_migrator_lock`. Works on every database. |
-| `TransactionAdvisory` | Postgres only. Runs the whole plan in one transaction, so every migration must be atomic. |
-| `TableShareUpdateExclusive` | Postgres only. Same as above, and also locks the table. Others can still read it. |
-| `TableAccessExclusive` | Postgres only. Same as above, but others can't read the table either. |
+A strategy only exists when a database that supports it is turned on. For
+example, `TransactionAdvisory` needs the `postgres` feature.
+
+| `LockStrategy` | Feature | What it does |
+| --- | --- | --- |
+| `None` | any | No lock. Default on SQLite. |
+| `Row` | any | Adds a row to `_sqlx_migrator_lock`. Works on every database. |
+| `Advisory` | `postgres` or `mysql` | Locks the connection. Default on Postgres and MySQL. |
+| `TransactionAdvisory` | `postgres` | Runs the whole plan in one transaction, so every migration must be atomic. |
+| `TableShareUpdateExclusive` | `postgres` | Same as above, and also locks the table. Others can still read it. |
+| `TableAccessExclusive` | `postgres` | Same as above, but others can't read the table either. |
+
+With more than one database turned on, every strategy for those databases
+exists. Picking one your database can't use, such as `Advisory` on SQLite,
+fails with `Error::UnsupportedLockStrategy`.
 
 ```rust,ignore
 use sqlx::Postgres;
-use sqlx_migrator::migrator::LockStrategy;
-use sqlx_migrator::{Dialect, Migrator};
+use sqlx_migrator::{Dialect, LockStrategy, Migrator};
 
 let dialect = Dialect::postgres()
     .set_lock_strategy(LockStrategy::Row)

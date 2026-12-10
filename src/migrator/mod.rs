@@ -12,8 +12,7 @@ Postgres migrator with no lock
 
 ```rust,no_run
 use sqlx::Postgres;
-use sqlx_migrator::migrator::LockStrategy;
-use sqlx_migrator::{Dialect, Migrator};
+use sqlx_migrator::{Dialect, LockStrategy, Migrator};
 
 let dialect = Dialect::postgres().set_lock_strategy(LockStrategy::None).unwrap();
 let migrator = Migrator::<Postgres>::new(dialect);
@@ -24,7 +23,7 @@ let migrator = Migrator::<Postgres>::new(dialect);
 
 use std::collections::{HashMap, HashSet};
 
-use sqlx::{Connection as _, Database};
+use sqlx::Database;
 use tracing::Instrument as _;
 
 pub use self::dialect::{Dialect, LockStrategy, SupportedDatabase};
@@ -83,6 +82,7 @@ enum Held<'connection, DB: Database> {
     /// The connection. The lock is released by running SQL, or there is no lock
     Connection(&'connection mut <DB as Database>::Connection),
     /// A transaction. The lock is held until the transaction ends
+    #[cfg(feature = "postgres")]
     Transaction(sqlx::Transaction<'connection, DB>),
 }
 
@@ -94,6 +94,7 @@ impl<DB: Database> Locked<'_, DB> {
     pub(crate) fn connection(&mut self) -> &mut <DB as Database>::Connection {
         match &mut self.0 {
             Held::Connection(connection) => connection,
+            #[cfg(feature = "postgres")]
             Held::Transaction(transaction) => transaction,
         }
     }
@@ -504,12 +505,14 @@ where
     ) -> Result<Locked<'connection, DB>, Error> {
         match self.dialect.lock_strategy() {
             LockStrategy::None => {}
+            #[cfg(any(feature = "postgres", feature = "mysql"))]
             LockStrategy::Advisory => {
                 if let Some(lock) = self.dialect.advisory_lock() {
                     DB::execute_bound(connection, lock.acquire(), &[&self.table_name()]).await?;
                 }
             }
             LockStrategy::Row => self.take_row_lock(connection).await?,
+            #[cfg(feature = "postgres")]
             strategy @ (LockStrategy::TransactionAdvisory
             | LockStrategy::TableShareUpdateExclusive
             | LockStrategy::TableAccessExclusive) => {
@@ -528,9 +531,11 @@ where
     pub(crate) async fn unlock(
         &self,
         locked: Locked<'_, DB>,
-        succeeded: bool,
+        // only transaction locks, which are Postgres only, use it
+        #[cfg_attr(not(feature = "postgres"), expect(unused_variables))] succeeded: bool,
     ) -> Result<(), Error> {
         match locked.0 {
+            #[cfg(feature = "postgres")]
             Held::Transaction(transaction) => {
                 if succeeded {
                     transaction.commit().await?;
@@ -540,6 +545,7 @@ where
             }
             Held::Connection(connection) => {
                 match self.dialect.lock_strategy() {
+                    #[cfg(any(feature = "postgres", feature = "mysql"))]
                     LockStrategy::Advisory => {
                         if let Some(lock) = self.dialect.advisory_lock() {
                             DB::execute_bound(connection, lock.release(), &[&self.table_name()])
@@ -563,6 +569,7 @@ where
 
     /// Starts the transaction that holds the lock for a transaction lock
     /// strategy
+    #[cfg(feature = "postgres")]
     async fn begin_locked_transaction<'connection>(
         &self,
         connection: &'connection mut <DB as Database>::Connection,
@@ -571,7 +578,7 @@ where
         let Some(locks) = &self.dialect.sql().transaction_locks else {
             return Err(Error::UnsupportedLockStrategy { strategy });
         };
-        let mut transaction = connection.begin().await?;
+        let mut transaction = sqlx::Connection::begin(connection).await?;
         // the advisory lock stops two processes from creating the tables at
         // once. A table lock can't do this, since the table must exist first
         DB::execute_bound(&mut transaction, &locks.advisory, &[&self.table_name()]).await?;

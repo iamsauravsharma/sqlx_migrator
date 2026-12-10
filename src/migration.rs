@@ -176,7 +176,7 @@ pub struct AppliedMigrationSqlRow {
 }
 
 impl AppliedMigrationSqlRow {
-    #[cfg(test)]
+    #[cfg(all(test, feature = "sqlite"))]
     pub(crate) fn new(id: i32, app: &str, name: &str) -> Self {
         Self {
             id,

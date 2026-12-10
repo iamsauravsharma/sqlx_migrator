@@ -23,6 +23,7 @@ pub(crate) use self::locking::*;
 /// Returns the connection URL from `variable`. Tests that need one are marked
 /// `#[ignore]` and only run with `--include-ignored`, so a missing variable is
 /// a setup error, not a reason to skip quietly.
+#[cfg(any(feature = "postgres", feature = "mysql"))]
 pub(crate) fn database_url(variable: &str) -> String {
     let url = std::env::var(variable).unwrap_or_default();
     assert!(!url.is_empty(), "{variable} must be set to run this test");
@@ -122,6 +123,7 @@ where
 }
 
 /// Tables a test may leave behind, dropped by `Harness::setup`.
+#[cfg(any(feature = "postgres", feature = "mysql"))]
 pub(crate) fn tables(test: &str) -> [String; 6] {
     [
         format!("{test}_first"),
@@ -244,74 +246,68 @@ where
 /// are marked `#[ignore]` and only run with `--include-ignored`, for databases
 /// that need an outside server.
 macro_rules! backend_tests {
-    ($harness:expr, $prefix:literal) => {
-        crate::common::backend_tests!(@tests $harness, $prefix, );
-    };
-    ($harness:expr, $prefix:literal, ignore = $reason:literal) => {
-        crate::common::backend_tests!(@tests $harness, $prefix, #[ignore = $reason]);
-    };
-    (@tests $harness:expr, $prefix:literal, $(#[$ignore:meta])?) => {
-        $(#[$ignore])?
+    ($harness:expr, $prefix:literal $(, ignore = $reason:literal)?) => {
+        $(#[ignore = $reason])?
         #[tokio::test]
         async fn apply_and_revert() {
             crate::common::apply_and_revert(&$harness, concat!($prefix, "_apply")).await;
         }
 
-        $(#[$ignore])?
+        $(#[ignore = $reason])?
         #[tokio::test]
         async fn fake_apply() {
             crate::common::fake_apply(&$harness, concat!($prefix, "_fake")).await;
         }
 
-        $(#[$ignore])?
+        $(#[ignore = $reason])?
         #[tokio::test]
         async fn failed_atomic_migration() {
             crate::common::failed_atomic_migration(&$harness, concat!($prefix, "_failed")).await;
         }
 
-        $(#[$ignore])?
+        $(#[ignore = $reason])?
         #[tokio::test]
         async fn grouped_plan() {
             crate::common::grouped_plan(&$harness, concat!($prefix, "_grouped")).await;
         }
 
-        $(#[$ignore])?
+        $(#[ignore = $reason])?
         #[tokio::test(flavor = "multi_thread")]
         async fn lock() {
             crate::common::lock(&$harness, concat!($prefix, "_lock")).await;
         }
 
-        $(#[$ignore])?
+        $(#[ignore = $reason])?
         #[tokio::test(flavor = "multi_thread")]
         async fn row_lock() {
             crate::common::row_lock(&$harness, concat!($prefix, "_rowlock")).await;
         }
 
-        $(#[$ignore])?
+        $(#[ignore = $reason])?
         #[tokio::test(flavor = "multi_thread")]
         async fn concurrent_runs() {
             crate::common::concurrent_runs(&$harness, concat!($prefix, "_concurrent")).await;
         }
 
-        $(#[$ignore])?
+        $(#[ignore = $reason])?
         #[tokio::test]
         async fn sync() {
             crate::common::sync(&$harness, concat!($prefix, "_sync")).await;
         }
 
-        $(#[$ignore])?
+        $(#[ignore = $reason])?
         #[tokio::test]
         async fn prune() {
             crate::common::prune(&$harness, concat!($prefix, "_prune")).await;
         }
 
-        $(#[$ignore])?
+        $(#[ignore = $reason])?
         #[tokio::test]
         async fn failed_migration() {
             crate::common::failed_migration(&$harness, concat!($prefix, "_ledger")).await;
         }
 
-        $(#[$ignore])?
+        $(#[ignore = $reason])?
         #[tokio::test]
         async fn internal_migrations() {
             crate::common::internal_migrations(&$harness, concat!($prefix, "_tables")).await;

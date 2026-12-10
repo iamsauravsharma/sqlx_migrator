@@ -3,8 +3,7 @@
 
 use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{ConnectOptions as _, Sqlite, SqliteConnection};
-use sqlx_migrator::migrator::LockStrategy;
-use sqlx_migrator::{Dialect, Migrator};
+use sqlx_migrator::{Dialect, LockStrategy, Migrator};
 
 use crate::common::{Harness, backend_tests, chain, sqlite_path};
 
