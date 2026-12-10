@@ -26,6 +26,7 @@ pub(crate) struct InternalMigrations {
 impl InternalMigrations {
     /// `insert_applied` saves a name (bound as a parameter), `fetch_applied`
     /// reads the saved names, and `steps` is the ordered `(name, sql)` list
+    #[cfg(any(feature = "postgres", feature = "mysql", feature = "sqlite"))]
     pub(crate) fn new(
         create_meta_table: String,
         fetch_applied: String,
@@ -41,7 +42,7 @@ impl InternalMigrations {
     }
 
     /// The steps in order, as `(name, sql)`
-    #[cfg(test)]
+    #[cfg(all(test, feature = "sqlite"))]
     pub(crate) fn steps(&self) -> &[(&'static str, String)] {
         &self.steps
     }

@@ -1,9 +1,7 @@
 //! Tests for the cli module
-use super::list::{ListStatus, list_entries, milliseconds, render_list};
-use super::output::{OutputFormat, render_plan, render_table};
+use super::list::milliseconds;
+use super::output::{OutputFormat, render_table};
 use super::*;
-use crate::migration::Migration;
-use crate::migrator::Plan;
 
 fn parse(args: &[&str]) -> Result<MigrationCommand, clap::Error> {
     MigrationCommand::try_parse_from(std::iter::once("migrator").chain(args.iter().copied()))
@@ -189,7 +187,11 @@ fn table_width_grows_with_header_when_cells_are_short() {
 mod with_sqlite {
     use sqlx::{Connection as _, Sqlite, SqliteConnection};
 
+    use super::super::list::{ListStatus, list_entries, render_list};
+    use super::super::output::render_plan;
     use super::*;
+    use crate::migration::Migration;
+    use crate::migrator::Plan;
     use crate::{sqlite_migration, vec_box};
 
     struct First;

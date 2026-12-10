@@ -141,8 +141,10 @@ fn sql(names: &Names) -> Sql {
         finish_migration: finish_migration_query(&names.table()),
         delete_migration: delete_migration_query(&names.table()),
         delete_failed_migrations: delete_failed_migrations_query(&names.table()),
+        #[cfg(any(feature = "postgres", feature = "mysql"))]
         lock: None,
         row_lock: row_lock(&names.lock_table()),
+        #[cfg(feature = "postgres")]
         transaction_locks: None,
         drop_lock_table: drop_table_query(&names.lock_table()),
     }

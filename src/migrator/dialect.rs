@@ -37,17 +37,20 @@ pub(crate) struct Sql {
     /// Removes migrations that started but never finished
     pub(crate) delete_failed_migrations: String,
     /// Advisory lock SQL. `None` when the database has no advisory lock
+    #[cfg(any(feature = "postgres", feature = "mysql"))]
     pub(crate) lock: Option<Lock>,
     /// SQL for the lock that is a row in the lock table
     pub(crate) row_lock: RowLock,
     /// SQL for locks held until the transaction ends. `None` when the database
     /// doesn't have them
+    #[cfg(feature = "postgres")]
     pub(crate) transaction_locks: Option<TransactionLocks>,
     /// Deletes the lock table if it exists
     pub(crate) drop_lock_table: String,
 }
 
 /// SQL for locks held until the transaction ends
+#[cfg(feature = "postgres")]
 #[derive(Debug, Clone)]
 pub(crate) struct TransactionLocks {
     /// Advisory lock. Takes the migration table name
@@ -76,12 +79,16 @@ pub(crate) struct RowLock {
 }
 
 /// How the migrator stops two processes from migrating at the same time
+///
+/// A strategy only exists when a database that supports it is turned on, so
+/// `TransactionAdvisory` needs the `postgres` feature
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LockStrategy {
     /// No lock
     None,
     /// A database advisory lock held by the connection
+    #[cfg(any(feature = "postgres", feature = "mysql"))]
     Advisory,
     /// A row in the lock table. Doesn't need a session. If the row is already
     /// there, the run fails with [`Error::LockHeld`]. If a run crashes, its row
@@ -89,14 +96,17 @@ pub enum LockStrategy {
     Row,
     /// Postgres only. The whole plan runs in one transaction, and an advisory
     /// lock is held until it ends. Doesn't need a session
+    #[cfg(feature = "postgres")]
     TransactionAdvisory,
     /// Postgres only. Same as `TransactionAdvisory`, and also locks the
     /// migration table in `SHARE UPDATE EXCLUSIVE` mode. Others can still read
     /// the table
+    #[cfg(feature = "postgres")]
     TableShareUpdateExclusive,
     /// Postgres only. Same as `TransactionAdvisory`, and also locks the
     /// migration table in `ACCESS EXCLUSIVE` mode. Others can't even read the
     /// table
+    #[cfg(feature = "postgres")]
     TableAccessExclusive,
 }
 
@@ -105,12 +115,13 @@ impl LockStrategy {
     /// Then the plan runs fully or not at all, and every migration must be
     /// atomic
     pub(crate) fn in_transaction(self) -> bool {
-        matches!(
-            self,
+        match self {
+            #[cfg(feature = "postgres")]
             Self::TransactionAdvisory
-                | Self::TableShareUpdateExclusive
-                | Self::TableAccessExclusive
-        )
+            | Self::TableShareUpdateExclusive
+            | Self::TableAccessExclusive => true,
+            _ => false,
+        }
     }
 }
 
@@ -132,6 +143,7 @@ impl Names {
     ///
     /// # Errors
     /// If the table prefix or schema has characters that aren't allowed
+    #[cfg(any(feature = "postgres", feature = "mysql", feature = "sqlite"))]
     pub(crate) fn new(table_prefix: Option<&str>, schema: Option<&str>) -> Result<Self, Error> {
         let is_name_char = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_';
         if table_prefix.is_some_and(|prefix| prefix.is_empty() || !prefix.chars().all(is_name_char))
@@ -188,16 +200,17 @@ impl Names {
 }
 
 /// Advisory lock held while a plan runs
+#[cfg(any(feature = "postgres", feature = "mysql"))]
 #[derive(Debug, Clone)]
 pub(crate) struct Lock {
     acquire: String,
     release: String,
 }
 
+#[cfg(any(feature = "postgres", feature = "mysql"))]
 impl Lock {
     /// Lock from two statements: one takes the lock (waiting until it's free)
     /// and one releases it
-    #[cfg(any(feature = "postgres", feature = "mysql"))]
     pub(crate) fn new(acquire: impl Into<String>, release: impl Into<String>) -> Self {
         Self {
             acquire: acquire.into(),
@@ -257,13 +270,17 @@ impl<DB> fmt::Debug for Dialect<DB> {
 
 impl<DB> Dialect<DB> {
     /// Dialect for `names`, with its SQL built once by `build_sql`
+    #[cfg(any(feature = "postgres", feature = "mysql", feature = "sqlite"))]
     pub(crate) fn new(names: Names, build_sql: fn(&Names) -> Sql) -> Self {
         let sql = build_sql(&names);
+        #[cfg(any(feature = "postgres", feature = "mysql"))]
         let lock_strategy = if sql.lock.is_some() {
             LockStrategy::Advisory
         } else {
             LockStrategy::None
         };
+        #[cfg(not(any(feature = "postgres", feature = "mysql")))]
+        let lock_strategy = LockStrategy::None;
         Self {
             names,
             sql,
@@ -279,6 +296,7 @@ impl<DB> Dialect<DB> {
     }
 
     /// Advisory lock SQL, if that is the chosen lock strategy
+    #[cfg(any(feature = "postgres", feature = "mysql"))]
     pub(crate) fn advisory_lock(&self) -> Option<&Lock> {
         self.sql
             .lock
@@ -330,11 +348,14 @@ impl<DB> Dialect<DB> {
     /// time
     ///
     /// # Errors
-    /// If the database doesn't support this lock strategy
+    /// If this database can't use the strategy. This happens when more than
+    /// one database feature is on, for example `Advisory` on SQLite
     pub fn set_lock_strategy(mut self, strategy: LockStrategy) -> Result<Self, Error> {
         let supported = match strategy {
             LockStrategy::None | LockStrategy::Row => true,
+            #[cfg(any(feature = "postgres", feature = "mysql"))]
             LockStrategy::Advisory => self.sql.lock.is_some(),
+            #[cfg(feature = "postgres")]
             LockStrategy::TransactionAdvisory
             | LockStrategy::TableShareUpdateExclusive
             | LockStrategy::TableAccessExclusive => self.sql.transaction_locks.is_some(),

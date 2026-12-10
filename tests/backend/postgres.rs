@@ -3,8 +3,7 @@
 
 use sqlx::{Connection as _, PgConnection, Postgres};
 use sqlx_migrator::error::Error;
-use sqlx_migrator::migrator::{LockStrategy, Plan};
-use sqlx_migrator::{Dialect, Migrator};
+use sqlx_migrator::{Dialect, LockStrategy, Migrator, Plan};
 
 use crate::common::{
     Harness, SqlMigration, applied, backend_tests, chain, database_url, table_exists, tables,

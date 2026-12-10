@@ -14,12 +14,18 @@ fn lock_strategy_defaults_and_choices() {
             .lock_strategy(),
         LockStrategy::Row
     );
-    for unsupported in [
+    // only strategies another enabled database adds exist to be refused
+    let refused_strategies: Vec<LockStrategy> = vec![
+        #[cfg(any(feature = "postgres", feature = "mysql"))]
         LockStrategy::Advisory,
+        #[cfg(feature = "postgres")]
         LockStrategy::TransactionAdvisory,
+        #[cfg(feature = "postgres")]
         LockStrategy::TableShareUpdateExclusive,
+        #[cfg(feature = "postgres")]
         LockStrategy::TableAccessExclusive,
-    ] {
+    ];
+    for unsupported in refused_strategies {
         assert!(matches!(
             Dialect::sqlite().set_lock_strategy(unsupported),
             Err(Error::UnsupportedLockStrategy { strategy }) if strategy == unsupported
@@ -47,6 +53,8 @@ fn lock_strategy_defaults_and_choices() {
     #[cfg(feature = "mysql")]
     {
         assert_eq!(Dialect::mysql().lock_strategy(), LockStrategy::Advisory);
+        // the Postgres only strategies exist when Postgres is also turned on
+        #[cfg(feature = "postgres")]
         assert!(
             Dialect::mysql()
                 .set_lock_strategy(LockStrategy::TransactionAdvisory)

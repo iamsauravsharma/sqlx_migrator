@@ -6,6 +6,7 @@
 //! --include-ignored` once `POSTGRES_DATABASE_URL` and `MYSQL_DATABASE_URL`
 //! point at databases.
 #![cfg(test)]
+#![cfg(any(feature = "postgres", feature = "mysql", feature = "sqlite"))]
 
 mod common;
 
